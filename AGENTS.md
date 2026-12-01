@@ -70,7 +70,7 @@
 - 多模态附件只能使用配置白名单协议，默认 `http` / `https`；文件、图片、PDF、JSON 材料必须先上传到业务文件服务或对象存储，再把可访问 URL 传入 `attachments`。
 - 新增模型 Provider、记忆策略、多模态校验、审计或响应结构时，必须优先沿用 `docs/ai-coding/AI_DESIGN_PATTERN_GUIDE.md` 中的 Provider、Application Service、Strategy、Adapter、Validator、Repository 等既有模式。
 - 新增本服务对外 Controller、服务前缀，或新增后续独立 Agent 服务需要经网关访问时，必须同步评估 `../gateway` 的 Nacos `gateway-spring.yaml`；需要 Swagger UI 聚合的服务要先保证对应网关文档路径返回 200，再加入 `springdoc.swagger-ui.urls`。
-- 身份只来自资源服务器（utils 2.0.x：Keycloak 访问令牌加 user 服务给的业务上下文），经 `AiRequestIdentityResolver.current()` 取得；控制器不读 `Authorization` 头，不信任任何身份、租户或角色请求头。调 `ai-agent` 用 RFC 8693 令牌交换（客户端注册 `github-ai-agent`，utils `FleetOAuth2Clients`），不恢复 HMAC 服务签名；没换到令牌就报错、不调用 ai-agent。AI 业务控制面（存储配置、模型目录、默认模型）的门禁统一由 `AiControlPlaneAdministrator.require()` 判定：`ROLE_PLATFORM_SUPER_ADMIN` 且有 `user:auth:manage`。
+- 身份只来自资源服务器（utils 资源服务器：Keycloak 访问令牌加 user 服务给的业务上下文），经 `AiRequestIdentityResolver.current()` 取得；控制器不读 `Authorization` 头，不信任任何身份、租户或角色请求头。调 `ai-agent` 用 RFC 8693 令牌交换（客户端注册 `github-ai-agent`，utils `FleetOAuth2Clients`），不恢复 HMAC 服务签名；没换到令牌就报错、不调用 ai-agent。AI 业务控制面（存储配置、模型目录、默认模型）的门禁统一由 `AiControlPlaneAdministrator.require()` 判定：`ROLE_PLATFORM_SUPER_ADMIN` 且有 `user:auth:manage`。
 - 跨服务 Dubbo RPC 接口和 DTO 统一维护在同级 `../rpc-api`；`ai` 只实现或调用契约，不在本服务或 `utils` 复制接口定义。
 - 配置归属按业务控制面与基础设施区分：模型部署、上游密钥、虚拟密钥与额度以 LiteLLM 原生管理台为唯一源；AI 管理入口仅展示真实只读目录，不执行推理探针。存储 provider/凭据/默认/文件策略以 AI DB 与管理 API 为唯一源，凭据使用 AES-GCM 加密，独立 KEK 仅从私有 OS 环境读取；不再导入 `storage.yaml`，不回退旧 Nacos 存储凭据。DB/MQ/注册中心等基础运行配置继续由 Nacos 管理，模板只提交占位符。
 - 存储控制面读写统一要求活跃的 `PLATFORM_SUPER_ADMIN` 且具有 `user:auth:manage`。连接位置创建后不可变，凭据仅显式 KEEP/REPLACE；默认/历史 null 平台映射必须稳定，禁用上传不关闭历史读取，引用/default 配置禁删。任何外部探针先保存 requestId 意图，未知结果只读查回，不自动重放。

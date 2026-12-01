@@ -1,5 +1,7 @@
 # 通用安全与私有存储
 
+> 历史批次记录：本文是 2026-11-11 前那一批的说明，之后不再维护。其中的服务间签名已在第 5 阶段由 Keycloak 访问令牌与 RFC 8693 令牌交换取代；现行做法见本仓库 README 的“AI 可信身份与会话隔离”一节与 utils 的 `docs/ai-coding/AUTH_SPEC.md`。
+
 Agent 请求沿用服务间签名，绑定 HTTP 方法、原始路径、原始查询串与实际 JSON 字节；流式请求每次订阅生成新 nonce。服务凭据仅由受限配置注入。聊天/记忆要求 User access JWT 并经 User RPC 复核生命周期与租户授权，签名不能代替调用用户身份验证。
 
 AI 1.6.9 已移除微信登录、opaque 会话和 owner 专属会话/展示消息，以及旧文件上传策略、完成登记、元数据、token 刷新管理接口。不存在 User subject 到旧 Long owner 的隐式映射，也未新增 User 直传管理。普通附件使用已可访问的 HTTP(S) URL，经 `MediaInputValidator` 校验；HTTP(S) Agent 路径检查不能代替完整媒体 URL / 网络出口 SSRF 防护。
