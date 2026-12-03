@@ -2,7 +2,7 @@
 
 `ai` 是 AI 患者分析助手的主业务服务，基于 Java 21、Spring Boot、Spring Cloud Alibaba、Nacos 3.x、MyBatis-Plus 和 Gradle Wrapper 构建。
 
-个人公共包固定为 `com:utils:2.2.1`，跨服务契约固定为 `com:rpc-api:2.0.0`。个人与公司共用私有 Maven 地址，utils 分别使用 `com` 与 `com.kellen` group 隔离；Java 包名保持 `com.kellen.*`。
+个人公共包固定为 `com:utils:2.2.2`，跨服务契约固定为 `com:rpc-api:2.0.0`。个人与公司共用私有 Maven 地址，utils 分别使用 `com` 与 `com.kellen` group 隔离；Java 包名保持 `com.kellen.*`。
 
 本服务只负责登录身份编排、文件 token、聊天记忆和调用审计。真实模型执行已经拆到 `ai-agent`，主服务通过 Nacos AI Registry 读取 AgentCard 后调用 Agent 接口，不再保留 Spring AI 模型客户端、本地 Qdrant RAG 执行链、本地 Provider 切换或本地模型兜底。`qdrant.yaml` 仍作为备用向量数据库连接配置由 profile 导入，便于后续显式开启向量库操作。
 
@@ -212,10 +212,10 @@ PostgreSQL 启动修复补丁版本为 `1.6.4`，公共依赖精确固定 `com:u
 
 `2.0.4` 将 `com:utils` 升到 `2.1.7`：收掉服务身份第一期推迟的 7 条小问题：建流时连接未就绪（取不到连接、握手没在本次调用剩余时间内完成、握手途中断开）不再算身份拒绝，标“未发出”交给统一重试；injvm 调用按本地放行，引用不是 Triple 协议族（tri、grpc）的远程协议两种模式都拒绝，没写协议的引用限定为 tri,grpc；身份文件换证书刷盘，启动时私钥与证书不配对用 AppRole 重新取证；运行中改用 AppRole 时先核对信任包指纹；换证书刷新连接时保住并发的断线重连。本服务代码不变。
 
-`2.1.0` 将 `com:utils` 升到 `2.2.1`（服务身份第二期：内部 HTTP mTLS），ai 直连 ai-agent：
+`2.1.0` 将 `com:utils` 升到 `2.2.2`（服务身份第二期：内部 HTTP mTLS；utils 2.2.2 起身份过滤器挂到每一条安全链，HTTP 启动模式不是 off 时有链缺它就启动失败；内部 HTTP 客户端在 TLS 模式下不按注册中心元数据退回明文。），ai 直连 ai-agent：
 - `AiAgentClient` 经 utils 的内部 HTTP 客户端 `FleetInternalHttp` 在 Nacos 服务发现里选 `ai-agent` 的实例，内部 HTTP 打开时走 mTLS 并核对对端身份是 ai-agent；不再读 AgentCard 地址、不再绕回网关。删掉 `AiAgentCanaryRoute`、`AiAgentRegistryClient` 与 `NacosAiAgentRegistryClient`，dev 配置删 `ai.agent-client.canary`，Nacos `ai-spring.yaml` 删 `ai.agent-registry`。
 - 灰度照旧由 ai 给 ai-agent 重签授权：带有效授权时流式分析与模型查询都只到 `ai-agent-canary-<标签>`，选不到就失败、不回落稳定实例；授权快照在调用线程上取下随请求带进去。
-- 取消流式分析（用户关掉页面）时，到 ai-agent 的连接随之关闭（utils 2.2.1 的 WebClient 用 Netty 连接器）。
+- 取消流式分析（用户关掉页面）时，到 ai-agent 的连接随之关闭（utils 2.2.1 起的 WebClient 用 Netty 连接器）。
 - ai-agent 在 Nacos AI Registry 登记的 AgentCard 地址不变，仍是网关的公开地址，供外部客户端使用。
 
 ### AI 可信身份与会话隔离
