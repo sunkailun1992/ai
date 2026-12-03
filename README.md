@@ -2,7 +2,7 @@
 
 `ai` 是 AI 患者分析助手的主业务服务，基于 Java 21、Spring Boot、Spring Cloud Alibaba、Nacos 3.x、MyBatis-Plus 和 Gradle Wrapper 构建。
 
-个人公共包固定为 `com:utils:2.2.2`，跨服务契约固定为 `com:rpc-api:2.0.0`。个人与公司共用私有 Maven 地址，utils 分别使用 `com` 与 `com.kellen` group 隔离；Java 包名保持 `com.kellen.*`。
+个人公共包固定为 `com:utils:2.2.3`，跨服务契约固定为 `com:rpc-api:2.0.0`。个人与公司共用私有 Maven 地址，utils 分别使用 `com` 与 `com.kellen` group 隔离；Java 包名保持 `com.kellen.*`。
 
 本服务只负责登录身份编排、文件 token、聊天记忆和调用审计。真实模型执行已经拆到 `ai-agent`，主服务通过 Nacos AI Registry 读取 AgentCard 后调用 Agent 接口，不再保留 Spring AI 模型客户端、本地 Qdrant RAG 执行链、本地 Provider 切换或本地模型兜底。`qdrant.yaml` 仍作为备用向量数据库连接配置由 profile 导入，便于后续显式开启向量库操作。
 
@@ -217,6 +217,8 @@ PostgreSQL 启动修复补丁版本为 `1.6.4`，公共依赖精确固定 `com:u
 - 灰度照旧由 ai 给 ai-agent 重签授权：带有效授权时流式分析与模型查询都只到 `ai-agent-canary-<标签>`，选不到就失败、不回落稳定实例；授权快照在调用线程上取下随请求带进去。
 - 取消流式分析（用户关掉页面）时，到 ai-agent 的连接随之关闭（utils 2.2.1 起的 WebClient 用 Netty 连接器）。
 - ai-agent 在 Nacos AI Registry 登记的 AgentCard 地址不变，仍是网关的公开地址，供外部客户端使用。
+
+`2.1.1` 将 `com:utils` 升到 `2.2.3`，修 2.1.0 对话调不通 ai-agent（`AI Agent 令牌获取失败`）：内部 HTTP 客户端的负载均衡在 `boundedElastic` 线程上选实例（Nacos 的响应式服务发现在那条线程上取），排在后面的令牌过滤器从 Spring Security 的 Reactor 上下文取当前用户，而那里的值到第一次读取时才从当时线程取，换线程后取不到，令牌交换失败。`AiAgentClient` 改用 utils 的 `webClientConfiguration`（Spring Security 文档的 `oauth2Configuration()` 写法），建请求时就记下当前用户与 servlet 请求。测试替身的服务发现也改成在 `boundedElastic` 线程上取实例，与 Nacos 一致（`AiAgentClientTokenExchangeTest` 先红后绿）。回滚：退回 2.1.0（对话仍会失败）。
 
 ### AI 可信身份与会话隔离
 

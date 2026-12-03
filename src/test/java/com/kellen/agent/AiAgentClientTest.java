@@ -105,8 +105,8 @@ class AiAgentClientTest {
 
     private static AiAgentClient client(AgentInstances instances) {
         FleetOAuth2Clients oauth2 = mock(FleetOAuth2Clients.class);
-        when(oauth2.webClientFilter(AiAgentClient.AGENT_REGISTRATION)).thenReturn((request, next) -> next.exchange(
-                ClientRequest.from(request).header("Authorization", "Bearer exchanged-fixture").build()));
+        when(oauth2.webClientConfiguration(AiAgentClient.AGENT_REGISTRATION)).thenReturn(builder -> builder.filter((request, next) ->
+                next.exchange(ClientRequest.from(request).header("Authorization", "Bearer exchanged-fixture").build())));
         AiModelSelectionService selection = mock(AiModelSelectionService.class);
         when(selection.currentProvider()).thenReturn("qwen");
         return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"), selection, oauth2,

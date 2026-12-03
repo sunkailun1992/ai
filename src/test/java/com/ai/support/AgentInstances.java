@@ -7,9 +7,11 @@ import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.loadbalancer.DefaultResponse;
 import org.springframework.cloud.client.loadbalancer.EmptyResponse;
 import org.springframework.cloud.client.loadbalancer.LoadBalancerProperties;
+import org.springframework.cloud.client.loadbalancer.Response;
 import org.springframework.cloud.client.loadbalancer.reactive.ReactiveLoadBalancer;
 import org.springframework.cloud.loadbalancer.blocking.client.BlockingLoadBalancerClient;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.net.URI;
 import java.time.Clock;
@@ -76,12 +78,14 @@ public final class AgentInstances implements ReactiveLoadBalancer.Factory<Servic
 
     @Override
     public ReactiveLoadBalancer<ServiceInstance> getInstance(String serviceId) {
-        return request -> {
+        // 与 Nacos 的响应式服务发现一致：实例在 boundedElastic 线程上取（NacosReactiveDiscoveryClient#getInstances 的 subscribeOn），
+        // 负载均衡过滤器之后的过滤器都在那条线程上执行，线程变量（当前用户、servlet 请求）在那里取不到。
+        return request -> Mono.<Response<ServiceInstance>>fromSupplier(() -> {
             Supplier<String> address = instances.get(serviceId);
             URI uri = address == null ? null : URI.create(address.get());
-            return Mono.just(uri == null ? new EmptyResponse() : new DefaultResponse(new DefaultServiceInstance(
-                    serviceId + "-1", serviceId, uri.getHost(), uri.getPort(), "https".equals(uri.getScheme()))));
-        };
+            return uri == null ? new EmptyResponse() : new DefaultResponse(new DefaultServiceInstance(
+                    serviceId + "-1", serviceId, uri.getHost(), uri.getPort(), "https".equals(uri.getScheme())));
+        }).subscribeOn(Schedulers.boundedElastic());
     }
 
     @Override

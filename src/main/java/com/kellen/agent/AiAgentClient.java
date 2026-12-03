@@ -25,7 +25,8 @@ import java.util.List;
  * 流式与模型查询两类请求都按灰度走。灰度快照在调用线程上取下，随请求带进去（订阅可能换线程）。</p>
  *
  * <p>每个请求都带 RFC 8693 令牌交换换来的访问令牌（客户端注册 {@value #AGENT_REGISTRATION}：当前用户的令牌换成受众
- * {@code github-ai-agent} 的令牌）；没换到令牌就报错，不调用 ai-agent。</p>
+ * {@code github-ai-agent} 的令牌）；没换到令牌就报错，不调用 ai-agent。当前用户在建请求时记下（utils 的
+ * {@code webClientConfiguration}）：负载均衡在 {@code boundedElastic} 线程上选实例，令牌过滤器排在它后面，换线程后线程变量里已经没有当前用户。</p>
  */
 @Service
 public class AiAgentClient {
@@ -58,11 +59,12 @@ public class AiAgentClient {
                          FleetInternalHttp internalHttp) {
         this.properties = properties;
         this.modelSelectionService = modelSelectionService;
-        this.webClient = internalHttp.webClient(AGENT_SERVICE).filter(oauth2Clients.webClientFilter(AGENT_REGISTRATION)).build();
+        this.webClient = internalHttp.webClient(AGENT_SERVICE).apply(oauth2Clients.webClientConfiguration(AGENT_REGISTRATION)).build();
     }
 
     /**
-     * 调用患者分析 Agent 流式接口。令牌交换以订阅时安全上下文里的当前用户为主体：要在 servlet 请求线程里订阅。
+     * 调用患者分析 Agent 流式接口。请求在订阅时（{@code Flux.defer} 里）建立，令牌交换以那时线程上安全上下文里的当前用户为主体：
+     * 要在 servlet 请求线程里订阅。
      *
      * @param conversationId  会话 ID。
      * @param provider        可选模型供应商覆盖，通常为空，由 Agent 自己配置。
