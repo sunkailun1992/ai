@@ -2,7 +2,6 @@ package com.kellen;
 
 import com.kellen.config.AiAgentClientProperties;
 import com.kellen.config.AiProperties;
-import com.kellen.config.NacosAiAgentRegistryProperties;
 import org.apache.dubbo.config.spring.context.annotation.EnableDubbo;
 import org.apache.ibatis.annotations.Mapper;
 import org.mybatis.spring.annotation.MapperScan;
@@ -23,8 +22,7 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 @EnableDubbo // 开启 Dubbo 服务发布和引用扫描，RPC 共享配置由 Nacos dubbo.yaml 提供。
 @ConfigurationPropertiesScan(basePackageClasses = {
         AiProperties.class,
-        AiAgentClientProperties.class,
-        NacosAiAgentRegistryProperties.class
+        AiAgentClientProperties.class
 }) // 注册 AI 业务配置与 utils 公共配置类。
 @MapperScan(value = "com.kellen", annotationClass = Mapper.class) // 只注册具体 MyBatis-Plus Mapper，跳过基础泛型接口。
 public class AiApplication {

@@ -282,11 +282,11 @@ class AiAgentClientTokenExchangeTest {
 
         @Bean
         AiAgentClient aiAgentClient(FleetOAuth2Clients oauth2Clients, Environment environment) {
-            AiAgentRegistryClient registry = operation -> Optional.of(new AiAgentRegistryClient.AgentEndpoint(
-                    environment.getRequiredProperty("test.agent.stream-url"), "http", "fixture"));
             AiModelSelectionService selection = mock(AiModelSelectionService.class);
             when(selection.currentProvider()).thenReturn("qwen");
-            return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"), registry, selection, oauth2Clients, environment);
+            return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"), selection, oauth2Clients,
+                    com.ai.support.AgentInstances.of("ai-agent", () -> environment.getRequiredProperty("test.agent.stream-url"))
+                            .internalHttp(null));
         }
 
         @Bean

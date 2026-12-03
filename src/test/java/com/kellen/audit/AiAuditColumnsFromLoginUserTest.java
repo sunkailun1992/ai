@@ -8,7 +8,6 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.toolkit.GlobalConfigUtils;
 import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
 import com.kellen.agent.AiAgentClient;
-import com.kellen.agent.AiAgentRegistryClient;
 import com.kellen.agent.AiModelSelectionService;
 import com.kellen.auth.AiRequestIdentityResolver;
 import com.kellen.config.AiAgentClientProperties;
@@ -200,12 +199,11 @@ class AiAuditColumnsFromLoginUserTest {
 
         @Bean
         AiAgentClient aiAgentClient(Environment environment) {
-            AiAgentRegistryClient registry = operation -> Optional.of(new AiAgentRegistryClient.AgentEndpoint(
-                    environment.getRequiredProperty("test.agent.stream-url"), "http", "fixture"));
             AiModelSelectionService selection = mock(AiModelSelectionService.class);
             when(selection.currentProvider()).thenReturn("qwen");
-            return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"), registry, selection,
-                    AgentTokenFixture.fixedToken("fixture-agent-token"), environment);
+            return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"), selection,
+                    AgentTokenFixture.fixedToken("fixture-agent-token"), com.ai.support.AgentInstances
+                            .of("ai-agent", () -> environment.getRequiredProperty("test.agent.stream-url")).internalHttp(null));
         }
 
         @Bean

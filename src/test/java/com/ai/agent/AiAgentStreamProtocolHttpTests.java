@@ -1,7 +1,6 @@
 package com.ai.agent;
 
 import com.kellen.agent.AiAgentClient;
-import com.kellen.agent.AiAgentRegistryClient;
 import com.kellen.agent.AiModelSelectionService;
 import com.kellen.config.AiAgentClientProperties;
 import com.kellen.audit.ChatAuditService;
@@ -257,11 +256,9 @@ class AiAgentStreamProtocolHttpTests {
     }
 
     private AiAgentClient client() {
-        AiAgentRegistryClient registry = operation -> Optional.of(new AiAgentRegistryClient.AgentEndpoint(
-                "http://127.0.0.1:" + server.port() + "/api/agents/patient-analysis/stream", "http", "fixture"));
         return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"),
-                registry, mock(AiModelSelectionService.class), com.ai.support.AgentTokenFixture.fixedToken("fixture-agent-token"),
-                new org.springframework.mock.env.MockEnvironment());
+                mock(AiModelSelectionService.class), com.ai.support.AgentTokenFixture.fixedToken("fixture-agent-token"),
+                com.ai.support.AgentInstances.of("ai-agent", "http://127.0.0.1:" + server.port()).internalHttp(null));
     }
 
     private Flux<String> stream(AiAgentClient client) {

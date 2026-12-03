@@ -4,7 +4,6 @@ import com.ai.support.AgentTokenFixture;
 import com.ai.support.FixtureUsers;
 import com.ai.support.ResourceServerFixture;
 import com.kellen.agent.AiAgentClient;
-import com.kellen.agent.AiAgentRegistryClient;
 import com.kellen.agent.AiModelSelectionService;
 import com.kellen.audit.ChatAuditService;
 import com.kellen.auth.AiRequestIdentityResolver;
@@ -159,11 +158,10 @@ class AiDialogueErrorHttpTest {
         }
         @Bean ChatAuditService audit() { return mock(ChatAuditService.class); }
         @Bean AiAgentClient client(Upstream upstream) {
-            AiAgentRegistryClient registry = operation -> Optional.of(
-                    new AiAgentRegistryClient.AgentEndpoint(upstream.url, "http", "fixture"));
             return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"),
-                    registry, mock(AiModelSelectionService.class), AgentTokenFixture.fixedToken("fixture-agent-token"),
-                    new org.springframework.mock.env.MockEnvironment());
+                    mock(AiModelSelectionService.class), AgentTokenFixture.fixedToken("fixture-agent-token"),
+                    com.ai.support.AgentInstances.of("ai-agent", "http://127.0.0.1:1").with("ai-agent", () -> upstream.url)
+                            .internalHttp(null));
         }
         @Bean AiDialogueService dialogue(DbChatMemoryService memory, ChatAuditService audit,
                                         AiAgentClient client,

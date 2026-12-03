@@ -1,0 +1,101 @@
+package com.ai.support;
+
+import com.kellen.http.internal.CanaryTargetResolver;
+import com.kellen.http.internal.FleetInternalHttp;
+import org.springframework.cloud.client.DefaultServiceInstance;
+import org.springframework.cloud.client.ServiceInstance;
+import org.springframework.cloud.client.loadbalancer.DefaultResponse;
+import org.springframework.cloud.client.loadbalancer.EmptyResponse;
+import org.springframework.cloud.client.loadbalancer.LoadBalancerProperties;
+import org.springframework.cloud.client.loadbalancer.reactive.ReactiveLoadBalancer;
+import org.springframework.cloud.loadbalancer.blocking.client.BlockingLoadBalancerClient;
+import reactor.core.publisher.Mono;
+
+import java.net.URI;
+import java.time.Clock;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+
+/**
+ * 测试用的服务发现与 LoadBalancer：按服务名登记一个实例，给出真实的 {@link FleetInternalHttp}（明文，HTTP 模式 off 的形态；TLS 由 utils 的
+ * 测试覆盖）。灰度实例按 {@code <服务>-canary-<标签>} 登记，没登记的服务名选不到实例。
+ */
+public final class AgentInstances implements ReactiveLoadBalancer.Factory<ServiceInstance> {
+
+    private final Map<String, Supplier<String>> instances = new ConcurrentHashMap<>();
+
+    private AgentInstances() {
+    }
+
+    /**
+     * @param serviceId 服务名
+     * @param baseUrl   实例根地址
+     * @return 只登记了这一个实例的替身
+     */
+    public static AgentInstances of(String serviceId, String baseUrl) {
+        return new AgentInstances().with(serviceId, baseUrl);
+    }
+
+    /**
+     * @param serviceId 服务名
+     * @param baseUrl   每次选实例时取的地址（只取协议、主机与端口）
+     * @return 只登记了这一个实例的替身
+     */
+    public static AgentInstances of(String serviceId, Supplier<String> baseUrl) {
+        return new AgentInstances().with(serviceId, baseUrl);
+    }
+
+    /**
+     * @param serviceId 服务名
+     * @param baseUrl   实例根地址
+     * @return 本替身
+     */
+    public AgentInstances with(String serviceId, String baseUrl) {
+        return with(serviceId, () -> baseUrl);
+    }
+
+    /**
+     * @param serviceId 服务名
+     * @param baseUrl   每次选实例时取的根地址（可以是带路径的完整地址，只取协议、主机与端口）
+     * @return 本替身
+     */
+    public AgentInstances with(String serviceId, Supplier<String> baseUrl) {
+        instances.put(serviceId, baseUrl);
+        return this;
+    }
+
+    /**
+     * @param signingKey 灰度授权的签名钥；不测灰度时可为空
+     * @return 用本替身选实例的内部 HTTP 客户端
+     */
+    public FleetInternalHttp internalHttp(String signingKey) {
+        return new FleetInternalHttp(new CanaryTargetResolver(() -> signingKey, Clock.systemUTC()), this,
+                new BlockingLoadBalancerClient(this), null, null);
+    }
+
+    @Override
+    public ReactiveLoadBalancer<ServiceInstance> getInstance(String serviceId) {
+        return request -> {
+            Supplier<String> address = instances.get(serviceId);
+            URI uri = address == null ? null : URI.create(address.get());
+            return Mono.just(uri == null ? new EmptyResponse() : new DefaultResponse(new DefaultServiceInstance(
+                    serviceId + "-1", serviceId, uri.getHost(), uri.getPort(), "https".equals(uri.getScheme()))));
+        };
+    }
+
+    @Override
+    public LoadBalancerProperties getProperties(String serviceId) {
+        return new LoadBalancerProperties();
+    }
+
+    @Override
+    public <X> Map<String, X> getInstances(String name, Class<X> type) {
+        return Map.of();
+    }
+
+    @Override
+    public <X> X getInstance(String name, Class<?> clazz, Class<?>... generics) {
+        return null;
+    }
+}

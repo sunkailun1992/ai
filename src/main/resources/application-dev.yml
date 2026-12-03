@@ -93,9 +93,3 @@ ai:
   bootstrap:
     # 本地副本不向共享 github-dev 数据库写入演示内容。
     seed-demo-content: false
-  agent-client:
-    canary:
-      # 已授权患者分析经本机网关转交 AI Agent，可用完整 HTTPS origin 显式覆盖。
-      gateway-base-url: ${LOCAL_CANARY_GATEWAY_BASE_URL:http://127.0.0.1:7100}
-      # 只向同一灰度标签的 AI Agent 换发授权。
-      tags: ${local-canary.tag:kellen-local}

@@ -56,6 +56,15 @@ public final class AgentStub implements AutoCloseable {
     }
 
     /**
+     * 根地址（协议、主机与端口），在服务发现替身里登记成 ai-agent 实例。
+     *
+     * @return 地址
+     */
+    public String baseUrl() {
+        return "http://" + server.getAddress().getHostString() + ":" + server.getAddress().getPort();
+    }
+
+    /**
      * 流式接口地址。
      *
      * @return 地址

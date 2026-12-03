@@ -2,7 +2,6 @@ package com.ai;
 
 import com.kellen.config.AiAgentClientProperties;
 import com.kellen.config.AiProperties;
-import com.kellen.config.NacosAiAgentRegistryProperties;
 import com.baomidou.dynamic.datasource.spring.boot.autoconfigure.DynamicDataSourceAutoConfiguration;
 import com.baomidou.dynamic.datasource.spring.boot.autoconfigure.DynamicDataSourcePoolMetricsAutoConfiguration;
 import mybatis.mate.autoconfigure.MpmAutoConfiguration;
@@ -64,8 +63,7 @@ import org.springframework.context.annotation.FilterType;
 )
 @ConfigurationPropertiesScan(basePackageClasses = {
         AiProperties.class,
-        AiAgentClientProperties.class,
-        NacosAiAgentRegistryProperties.class
+        AiAgentClientProperties.class
 })
 @MapperScan(value = "com.kellen", annotationClass = Mapper.class)
 public class TestAiApplication {
