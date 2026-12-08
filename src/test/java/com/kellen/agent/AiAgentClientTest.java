@@ -100,7 +100,8 @@ class AiAgentClientTest {
 
     private static List<String> stream(AiAgentClient client) {
         return client.patientAnalysisStream("c1", "qwen", "system", "hello", "", "", "", List.of(), "caller",
-                "u1", "t1", "t1", "p1").collectList().block(Duration.ofSeconds(10));
+                "u1", "t1", "t1", "p1", com.kellen.security.txn.TxnTokenSession.unavailable()).collectList()
+                .block(Duration.ofSeconds(10));
     }
 
     private static AiAgentClient client(AgentInstances instances) {
@@ -110,7 +111,7 @@ class AiAgentClientTest {
         AiModelSelectionService selection = mock(AiModelSelectionService.class);
         when(selection.currentProvider()).thenReturn("qwen");
         return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"), selection, oauth2,
-                instances.internalHttp(KEY));
+                instances.internalHttp(KEY), com.ai.support.UserContextTestModes.of("off"));
     }
 
     private static CanaryContext.Snapshot snapshot(String service, String tag) {

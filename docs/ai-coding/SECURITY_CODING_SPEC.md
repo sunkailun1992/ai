@@ -16,7 +16,7 @@
 - 不允许在主服务重新注入 Spring AI 模型客户端或厂商 SDK。
 - AgentCard 缺失、接口地址缺失或协议不匹配时应显式失败。
 - Agent 名称、接口地址和技能说明由 Nacos AI Registry 管理；模型 Key 和 Provider 由 `ai-agent` 配置管理。
-- Agent 经网关暴露前必须配置专用服务身份签名与执行层严格验签；身份来自受控服务配置，不能取自终端用户、租户或请求正文，也不与外部 MCP 客户端共用。签名需绑定真实方法、路径、查询串与正文，每次流式订阅使用新 nonce；失败关闭与当前接法见 [通用安全与私有存储](../security-architecture-sync.md)。
+- ai 调 ai-agent 经 utils 的内部 HTTP 客户端直连：在服务发现里选 ai-agent 的实例，内部 HTTP 打开时走 mTLS 并核对对端身份是 ai-agent；请求带 RFC 8693 令牌交换换来的 ai-agent 访问令牌（客户端注册 `github-ai-agent`，受众 `github-ai-agent`），流式分析另在 `Txn-Token` 头带本请求的事务令牌。用户与租户只取自已验证的访问令牌和 user 给出的业务上下文，不取自请求正文、租户头或客户端自报的值，也不与外部 MCP 客户端共用。令牌只放在请求头里，不进正文、日志或异常；没换到访问令牌，或 strict 下取不到事务令牌时，不调用 ai-agent。
 
 ## Prompt 和 AI 输出安全
 

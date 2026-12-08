@@ -1,6 +1,7 @@
 package com.kellen.auth;
 
 import com.kellen.security.oauth2.FleetAuthenticationToken;
+import com.kellen.security.txn.TxnTokenSession;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -15,9 +16,10 @@ import org.springframework.web.server.ResponseStatusException;
 public class AiRequestIdentityResolver {
 
     /**
-     * 当前请求的身份。
+     * 当前请求的身份。事务令牌会话与用户取自同一个认证结果（资源服务器开的会话，utils 的 {@code FleetSecurityContextFilter} 在请求线程上
+     * 绑定的也是它）；认证结果里没有会话时按 {@link TxnTokenSession#unavailable()}。
      *
-     * @return 已验证的用户、活动租户与部门
+     * @return 已验证的用户、活动租户、部门与本请求的事务令牌会话
      * @throws ResponseStatusException 401：没有可用的用户身份（机器令牌、业务上下文不可用或标识不合法）
      */
     public AiRequestIdentity current() {
@@ -26,7 +28,7 @@ public class AiRequestIdentityResolver {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "AI_IDENTITY_REQUIRED");
         }
         try {
-            return new AiRequestIdentity(token.getUser());
+            return new AiRequestIdentity(token.getUser(), token.txnSession().orElse(TxnTokenSession.unavailable()));
         } catch (IllegalArgumentException invalid) {
             // 不把业务上下文里的标识原文放进 HTTP 错误与日志。
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "AI_IDENTITY_REJECTED");

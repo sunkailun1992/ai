@@ -2,7 +2,7 @@
 
 `ai` 是 AI 患者分析助手的主业务服务，基于 Java 21、Spring Boot、Spring Cloud Alibaba、Nacos 3.x、MyBatis-Plus 和 Gradle Wrapper 构建。
 
-个人公共包固定为 `com:utils:2.2.4`，跨服务契约固定为 `com:rpc-api:2.0.0`。个人与公司共用私有 Maven 地址，utils 分别使用 `com` 与 `com.kellen` group 隔离；Java 包名保持 `com.kellen.*`。
+个人公共包固定为 `com:utils:2.2.5`，跨服务契约固定为 `com:rpc-api:2.0.0`。个人与公司共用私有 Maven 地址，utils 分别使用 `com` 与 `com.kellen` group 隔离；Java 包名保持 `com.kellen.*`。
 
 本服务只负责登录身份编排、文件 token、聊天记忆和调用审计。真实模型执行已经拆到 `ai-agent`，主服务通过 Nacos AI Registry 读取 AgentCard 后调用 Agent 接口，不再保留 Spring AI 模型客户端、本地 Qdrant RAG 执行链、本地 Provider 切换或本地模型兜底。`qdrant.yaml` 仍作为备用向量数据库连接配置由 profile 导入，便于后续显式开启向量库操作。
 
@@ -220,13 +220,19 @@ PostgreSQL 启动修复补丁版本为 `1.6.4`，公共依赖精确固定 `com:u
 
 `2.1.1` 将 `com:utils` 升到 `2.2.3`，修 2.1.0 对话调不通 ai-agent（`AI Agent 令牌获取失败`）：内部 HTTP 客户端的负载均衡在 `boundedElastic` 线程上选实例（Nacos 的响应式服务发现在那条线程上取），排在后面的令牌过滤器从 Spring Security 的 Reactor 上下文取当前用户，而那里的值到第一次读取时才从当时线程取，换线程后取不到，令牌交换失败。`AiAgentClient` 改用 utils 的 `webClientConfiguration`（Spring Security 文档的 `oauth2Configuration()` 写法），建请求时就记下当前用户与 servlet 请求。测试替身的服务发现也改成在 `boundedElastic` 线程上取实例，与 Nacos 一致（`AiAgentClientTokenExchangeTest` 先红后绿）。回滚：退回 2.1.0（对话仍会失败）。
 
+`2.1.2` 将 `com:utils` 升到 `2.2.5`（服务身份第三期：事务令牌），ai 的请求身份带上本请求的事务令牌会话：
+- `AiRequestIdentityResolver` 从认证结果取会话（资源服务器开的，第一次要用时才向 user 申请）；`AiRequestIdentity.bindUser()` 在绑定用户的同一处把会话绑到线程上，`suspendUser()` 同时解除。对话编排在 Reactor 线程上经 Dubbo 调 rag 时，utils 的消费方过滤器因此取得到本请求的令牌（`RagRetrievalRpcService` 要求用户上下文）。
+- `AiAgentClient` 调 ai-agent 的流式分析时照旧做 RFC 8693 令牌交换，另在 `Txn-Token` 头带事务令牌；ai-agent 核对它与访问令牌属于同一用户后，沿用它调 ai-memory。令牌由排在最前的 WebClient 过滤器在 `boundedElastic` 线程上取，不占订阅线程；也不在建请求之前取，因为令牌交换的当前用户是建请求时记下的。用户上下文模式 `off`、会话拿不到令牌时不带这个头；模型查询不带。
+- 申请失败时：strict 计 `fleet.user.context.decisions{link=http,side=consumer,result=rejected,reason=acquisition_failed}`，返回「[AI Agent 令牌获取失败] 请稍后重试」，不调 ai-agent，也不换访问令牌；permissive 计 `would_reject`，不带头照调。
+- 回滚：退回 2.1.1（用户上下文模式须为 `off`）。
+
 ### AI 可信身份与会话隔离
 
 `/api/ai/chat` 和 `/api/ai/memory/{conversationId}` 要求 Keycloak（`github-dev` 域）签发、受众 `github-api` 的访问令牌。校验由 utils 的资源服务器完成（签发方、受众、有效期、只收 RS256），再经 Dubbo 向 user 服务取业务上下文（用户、活动租户、部门、权限码与角色，`X-Tenant-Id` 只能在用户所属租户里选）；停用用户与不可访问的租户返回 403。控制器经 `AiRequestIdentityResolver.current()` 取本轮身份，不读 `Authorization` 头。匿名、伪造用户/租户头与无效令牌不能开启 scoped RAG/Memory。`sourceTenantId` 仍是业务来源分区，不是授权身份。
 
 内部会话键为经过验证的租户、subject 和客户端原始 `conversationId` 的固定摘要。SSE 继续返回文本数据和既有 typed error，客户端每轮传同一个原始 ID，不能把内部键当作新的公开会话 ID；直接传 `fleet_...` 也会按当前身份重新隔离。
 
-本轮身份在入口捕获为不可变值（只含业务上下文，不含令牌），装配期的查询与写库、异步审计与记忆回调都在当前执行线程绑定本轮租户与用户并恢复旧状态，审计列的创建人、更新人与创建部门因此取登录用户；纯 HTTP 订阅阶段临时清空 ambient 租户与用户，防止新 worker 继承。调用 Agent 时由 utils 的出站过滤器做 RFC 8693 令牌交换（客户端注册 `github-ai-agent`：当前用户的令牌换成受众 `github-ai-agent`、`azp=github-ai` 的令牌），令牌只在 Authorization 头里，不进正文、日志或异常；令牌端点拒绝或超时（缺省读取 10 秒）时返回 `event:error` 的「[AI Agent 令牌获取失败] 请稍后重试」，不调用 Agent。目标地址只允许无嵌入凭据的 HTTP(S) 与两个已知接口路径。源码测试、HTTP 测试与真实整链读回分别验收。
+本轮身份在入口捕获为不可变值（只含业务上下文与本请求的事务令牌会话，不含访问令牌），装配期的查询与写库、调 rag、异步审计与记忆回调都在当前执行线程绑定本轮租户与用户（连同事务令牌会话）并恢复旧状态，审计列的创建人、更新人与创建部门因此取登录用户；纯 HTTP 订阅阶段临时清空 ambient 租户与用户，防止新 worker 继承。调用 Agent 时由 utils 的出站过滤器做 RFC 8693 令牌交换（客户端注册 `github-ai-agent`：当前用户的令牌换成受众 `github-ai-agent`、`azp=github-ai` 的令牌），令牌只在 Authorization 头里，不进正文、日志或异常；令牌端点拒绝或超时（缺省读取 10 秒）时返回 `event:error` 的「[AI Agent 令牌获取失败] 请稍后重试」，不调用 Agent。流式分析另在 `Txn-Token` 头带本请求的事务令牌（2.1.2 起），strict 下取不到时同样提示、不调用 Agent。目标地址只允许无嵌入凭据的 HTTP(S) 与两个已知接口路径。源码测试、HTTP 测试与真实整链读回分别验收。
 
 从 1.6.8 起，成功、失败和取消审计均由 `ChatAuditService` 接收本轮已验证身份，将其 `tenantId` 显式写入 `ai_chat_message.tenant_id`。身份缺失、租户为空或超出既有列的 64 字符边界时，在 SQL 前拒绝；不从来源分区、线程上下文或数据库默认租户补值。即使 `tenant.enabled=false`，审计仍保存实际调用租户。异步回调的租户绑定与上下文恢复继续保留，平台模型、Prompt、存储等全局配置的作用域不变。此次仅修复后续写入，不增加 DDL，也不推断或回填历史默认租户 `1` 的记录。真实 MyBatis/H2 PostgreSQL 模式回归保留数据库默认 `1`，覆盖 A/B 成功、失败、取消及 worker 复用；实际部署后的审计读回另行验收。
 

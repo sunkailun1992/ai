@@ -4,6 +4,8 @@ import com.kellen.agent.AiAgentExecutionException;
 import com.kellen.auth.AiRequestIdentityResolver;
 import com.kellen.memory.ChatMemoryMessageDto;
 import com.kellen.rag.RagRetrievalClient;
+import com.kellen.security.txn.TxnTokenDeniedException;
+import com.kellen.security.txn.TxnTokenUnavailableException;
 
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
@@ -74,7 +76,8 @@ public class AiDialogueController {
         } else if (error instanceof RagRetrievalClient.CanaryUnavailableException) {
             message = "\n[灰度 RAG 检索不可用] 请稍后重试";
         } else if (agentTokenUnavailable(error)) {
-            // 令牌交换失败（Keycloak 拒绝、不可达或超时）：没有调用 ai-agent；不回显 OAuth2 错误原文与令牌端点地址。
+            // 令牌交换失败（Keycloak 拒绝、不可达或超时），或 strict 下取不到事务令牌（user 的令牌服务拒绝或暂不可用）：没有调用 ai-agent；
+            // 不回显错误原文与令牌端点地址。
             message = "\n[AI Agent 令牌获取失败] 请稍后重试";
         } else if (error instanceof IllegalArgumentException) {
             message = "\n[请求参数错误] 请求参数无效，请检查后重试。";
@@ -90,7 +93,8 @@ public class AiDialogueController {
 
     private static boolean agentTokenUnavailable(Throwable error) {
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
-            if (cause instanceof OAuth2AuthorizationException) {
+            if (cause instanceof OAuth2AuthorizationException || cause instanceof TxnTokenDeniedException
+                    || cause instanceof TxnTokenUnavailableException) {
                 return true;
             }
         }

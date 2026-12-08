@@ -76,8 +76,8 @@ class AiDialogueTraceTest {
     }
 
     private Flux<String> assemble(Span parent, Flux<String> output) {
-        when(agent.patientAnalysisStream(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
-                .thenReturn(output);
+        when(agent.patientAnalysisStream(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any())).thenReturn(output);
         try (var ignored = parent.makeCurrent()) {
             return service.stream(new AiChatRequest("fixture", "synthetic-question", null),
                     com.ai.support.TestIdentities.of("synthetic-user", "tenant-a"));
@@ -235,7 +235,7 @@ class AiDialogueTraceTest {
         var canary = new CanaryContext.Snapshot(
                 new CanaryGrant("ai", "blue", Instant.parse("2099-01-01T00:00:00Z")), "synthetic-grant");
         when(agent.patientAnalysisStream(any(), any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+                any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             assertSame(canary, CanaryContext.get());
             return Flux.defer(() -> {
                 assertNull(CanaryContext.get());
@@ -291,7 +291,8 @@ class AiDialogueTraceTest {
                             assertEquals("source-other", call.getArgument(11));
                             assertEquals(identity.conversationKey("client-session"), call.getArgument(0));
                             return Flux.just("synthetic-output");
-                        }).when(agent).patientAnalysisStream(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+                        }).when(agent).patientAnalysisStream(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                                any());
                 worker.submit(() -> {
                     com.kellen.utils.context.TenantContextHolder.setTenantId("prior-worker");
                     try {

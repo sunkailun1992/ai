@@ -203,7 +203,8 @@ class AiAuditColumnsFromLoginUserTest {
             when(selection.currentProvider()).thenReturn("qwen");
             return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"), selection,
                     AgentTokenFixture.fixedToken("fixture-agent-token"), com.ai.support.AgentInstances
-                            .of("ai-agent", () -> environment.getRequiredProperty("test.agent.stream-url")).internalHttp(null));
+                            .of("ai-agent", () -> environment.getRequiredProperty("test.agent.stream-url")).internalHttp(null),
+                    com.ai.support.UserContextTestModes.of("off"));
         }
 
         @Bean

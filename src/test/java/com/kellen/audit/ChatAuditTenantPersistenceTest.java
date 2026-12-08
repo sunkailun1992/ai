@@ -132,7 +132,7 @@ class ChatAuditTenantPersistenceTest {
                 case CANCEL -> Flux.never();
             };
             when(agent.patientAnalysisStream(any(), any(), any(), any(), any(), any(), any(),
-                    any(), any(), any(), any(), any(), any())).thenReturn(output.publishOn(worker));
+                    any(), any(), any(), any(), any(), any(), any())).thenReturn(output.publishOn(worker));
             TenantContextHolder.setTenantId("untrusted-entry");
             TenantContextHolder.ignore();
             Flux<String> stream = dialogue.stream(request, identity);
@@ -189,7 +189,7 @@ class ChatAuditTenantPersistenceTest {
             case CANCEL -> Flux.never();
         };
         when(agent.patientAnalysisStream(any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any())).thenReturn(output.publishOn(worker));
+                any(), any(), any(), any(), any(), any(), any())).thenReturn(output.publishOn(worker));
         UserContextHolder.set(requester);
         Flux<String> stream = dialogue.stream(request, identity);
         switch (terminal) {
@@ -215,7 +215,7 @@ class ChatAuditTenantPersistenceTest {
         // Reactor/Netty 的 worker 在首次订阅时才新建并按 TTL 复制当前线程的值；订阅期间不能带着入口用户。
         var inherited = new AtomicReference<Object>("worker-not-started");
         when(agent.patientAnalysisStream(any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any())).thenReturn(Flux.defer(() -> {
+                any(), any(), any(), any(), any(), any(), any())).thenReturn(Flux.defer(() -> {
                     Thread created = new Thread(() -> inherited.set(Optional.ofNullable(UserContextHolder.get())));
                     created.start();
                     try {

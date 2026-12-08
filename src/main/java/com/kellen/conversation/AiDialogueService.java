@@ -171,7 +171,8 @@ public class AiDialogueService {
                         identity.userId(),
                         identity.tenantId(),
                         sourceTenantId,
-                        patientId))
+                        patientId,
+                        identity.txnSession()))
                 .doOnNext(content::append)
                 .doOnComplete(() -> observation.run(() -> {
                     String assistantContent = content.toString();

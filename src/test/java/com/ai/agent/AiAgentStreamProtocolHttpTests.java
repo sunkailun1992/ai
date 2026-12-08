@@ -258,12 +258,13 @@ class AiAgentStreamProtocolHttpTests {
     private AiAgentClient client() {
         return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"),
                 mock(AiModelSelectionService.class), com.ai.support.AgentTokenFixture.fixedToken("fixture-agent-token"),
-                com.ai.support.AgentInstances.of("ai-agent", "http://127.0.0.1:" + server.port()).internalHttp(null));
+                com.ai.support.AgentInstances.of("ai-agent", "http://127.0.0.1:" + server.port()).internalHttp(null),
+                com.ai.support.UserContextTestModes.of("off"));
     }
 
     private Flux<String> stream(AiAgentClient client) {
         return client.patientAnalysisStream("synthetic-conversation", "qwen", "synthetic-system",
                 "synthetic-input", "", "", "", List.of(), "fixture", "synthetic-user",
-                "synthetic-tenant", "synthetic-source", "synthetic-patient");
+                "synthetic-tenant", "synthetic-source", "synthetic-patient", com.kellen.security.txn.TxnTokenSession.unavailable());
     }
 }

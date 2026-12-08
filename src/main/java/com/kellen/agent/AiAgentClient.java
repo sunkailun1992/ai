@@ -2,7 +2,14 @@ package com.kellen.agent;
 
 import com.kellen.config.AiAgentClientProperties;
 import com.kellen.http.internal.FleetInternalHttp;
+import com.kellen.security.identity.SecurityMode;
 import com.kellen.security.oauth2.client.FleetOAuth2Clients;
+import com.kellen.security.txn.TxnTokenDeniedException;
+import com.kellen.security.txn.TxnTokenSession;
+import com.kellen.security.txn.TxnTokenUnavailableException;
+import com.kellen.security.txn.TxnTokens;
+import com.kellen.security.txn.UserContextDecisions;
+import com.kellen.security.txn.UserContextModes;
 import com.kellen.traffic.CanaryContext;
 import com.kellen.file.MediaInput;
 
@@ -11,8 +18,12 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.util.List;
 
@@ -27,6 +38,12 @@ import java.util.List;
  * <p>每个请求都带 RFC 8693 令牌交换换来的访问令牌（客户端注册 {@value #AGENT_REGISTRATION}：当前用户的令牌换成受众
  * {@code github-ai-agent} 的令牌）；没换到令牌就报错，不调用 ai-agent。当前用户在建请求时记下（utils 的
  * {@code webClientConfiguration}）：负载均衡在 {@code boundedElastic} 线程上选实例，令牌过滤器排在它后面，换线程后线程变量里已经没有当前用户。</p>
+ *
+ * <p>流式请求另在 {@code Txn-Token} 头带本请求的事务令牌（服务身份第三期）：ai-agent 核对它与访问令牌属于同一用户后沿用它调 ai-memory。
+ * 令牌由排在最前的过滤器在 {@code boundedElastic} 线程上取（第一次用时向 user 申请，会阻塞），不在建请求之前取：建请求时才记当前用户，
+ * 先换线程取令牌再建请求，令牌交换就没有当前用户了。用户上下文模式 {@code off}、会话拿不到令牌（{@link TxnTokenSession#unavailable()}）
+ * 时不带这个头。申请失败时：strict 记“拒绝”并报错，不调 ai-agent，也不去换访问令牌；permissive 记“本该拒绝”，不带这个头照调
+ * （ai-agent 自己申请）。判定计 {@code fleet.user.context.decisions{link=http,side=consumer,service=-}}。</p>
  */
 @Service
 public class AiAgentClient {
@@ -41,6 +58,14 @@ public class AiAgentClient {
 
     private static final String MODEL_PATH = "/api/agents/model";
 
+    /** 本请求的事务令牌会话在 WebClient 请求属性里的键（只在本客户端里用）。 */
+    private static final String TXN_SESSION_ATTRIBUTE = AiAgentClient.class.getName() + ".txnSession";
+
+    /** utils 的判定计数约定：不在 Dubbo 调用里时接口名为 {@code -}。 */
+    private static final String NO_INTERFACE = "-";
+
+    private static final String ACQUISITION_FAILED = "acquisition_failed";
+
     private final AiAgentClientProperties properties;
     private final AiModelSelectionService modelSelectionService;
     private final WebClient webClient;
@@ -52,14 +77,46 @@ public class AiAgentClient {
      * @param modelSelectionService 当前模型选择服务。
      * @param oauth2Clients         utils 的出站令牌工具，按 {@value #AGENT_REGISTRATION} 注册做令牌交换。
      * @param internalHttp          utils 的内部 HTTP 客户端（服务发现、灰度、mTLS）。
+     * @param userContextModes      utils 的用户上下文模式（{@code off} 时不带 {@code Txn-Token} 头）。
      */
     public AiAgentClient(AiAgentClientProperties properties,
                          AiModelSelectionService modelSelectionService,
                          FleetOAuth2Clients oauth2Clients,
-                         FleetInternalHttp internalHttp) {
+                         FleetInternalHttp internalHttp,
+                         UserContextModes userContextModes) {
         this.properties = properties;
         this.modelSelectionService = modelSelectionService;
-        this.webClient = internalHttp.webClient(AGENT_SERVICE).apply(oauth2Clients.webClientConfiguration(AGENT_REGISTRATION)).build();
+        this.webClient = internalHttp.webClient(AGENT_SERVICE).apply(oauth2Clients.webClientConfiguration(AGENT_REGISTRATION))
+                // 事务令牌过滤器排在最前：取不到令牌（strict）时不去选实例，也不换访问令牌。
+                .filters(filters -> filters.add(0, txnTokenFilter(userContextModes))).build();
+    }
+
+    /**
+     * 给带了事务令牌会话（请求属性 {@link #TXN_SESSION_ATTRIBUTE}）的请求加 {@code Txn-Token} 头，规则见类注释。
+     *
+     * @param modes 用户上下文模式
+     * @return 过滤器
+     */
+    private static ExchangeFilterFunction txnTokenFilter(UserContextModes modes) {
+        return (request, next) -> {
+            SecurityMode mode = modes.current();
+            Object attribute = request.attribute(TXN_SESSION_ATTRIBUTE).orElse(null);
+            if (mode == SecurityMode.OFF || !(attribute instanceof TxnTokenSession session) || session == TxnTokenSession.unavailable()) {
+                return next.exchange(request);
+            }
+            return Mono.fromCallable(session::token).subscribeOn(Schedulers.boundedElastic())
+                    .map(token -> ClientRequest.from(request).headers(headers -> headers.set(TxnTokens.HTTP_HEADER, token)).build())
+                    .onErrorResume(failure -> failure instanceof TxnTokenDeniedException || failure instanceof TxnTokenUnavailableException,
+                            failure -> {
+                                if (mode == SecurityMode.STRICT) {
+                                    UserContextDecisions.record("http", "consumer", NO_INTERFACE, "rejected", ACQUISITION_FAILED);
+                                    return Mono.error(failure);
+                                }
+                                UserContextDecisions.record("http", "consumer", NO_INTERFACE, "would_reject", ACQUISITION_FAILED);
+                                return Mono.just(request);
+                            })
+                    .flatMap(next::exchange);
+        };
     }
 
     /**
@@ -79,6 +136,7 @@ public class AiAgentClient {
      * @param tenantId        当前业务租户 ID。
      * @param sourceTenantId  来源业务租户 ID。
      * @param patientId       患者 ID。
+     * @param txnSession      本请求的事务令牌会话；为空按 {@link TxnTokenSession#unavailable()}。
      * @return Agent SSE 文本流。
      */
     public Flux<String> patientAnalysisStream(String conversationId,
@@ -93,7 +151,8 @@ public class AiAgentClient {
                                               String userId,
                                               String tenantId,
                                               String sourceTenantId,
-                                              String patientId) {
+                                              String patientId,
+                                              TxnTokenSession txnSession) {
         AgentChatRequest request = new AgentChatRequest(
                 text(conversationId),
                 effectiveProvider(provider),
@@ -111,9 +170,11 @@ public class AiAgentClient {
                 text(patientId)
         );
         CanaryContext.Snapshot canary = CanaryContext.get();
+        TxnTokenSession session = txnSession == null ? TxnTokenSession.unavailable() : txnSession;
         return Flux.defer(() -> {
             var outgoing = webClient.post().uri(PATIENT_ANALYSIS_PATH)
-                    .contentType(MediaType.APPLICATION_JSON).bodyValue(request);
+                    .contentType(MediaType.APPLICATION_JSON).bodyValue(request)
+                    .attribute(TXN_SESSION_ATTRIBUTE, session);
             if (canary != null) {
                 outgoing.attribute(FleetInternalHttp.CANARY_ATTRIBUTE, canary);
             }
