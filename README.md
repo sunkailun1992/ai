@@ -308,6 +308,6 @@ provider/platform/endpoint/bucket/region 创建后固定；KEEP 必须省略两�
 
 - 依赖 utils 2.4.0：它删了 MinIO 平台，S3 兼容存储改走 X File Storage 的 Amazon S3 V2 平台（AWS SDK for Java v2）。NAS 上的 MinIO 服务端换成了 RustFS，在控制台里按“S3 兼容存储”（`S3_COMPATIBLE`）配置：路径式访问，区域留空时按 `us-east-1` 签名；连接 3 秒、读写 5 秒，不重试、不跟随重定向。阿里云 OSS、腾讯 COS 与默认上传平台都不变。
 - 控制台的存储类型只剩阿里云 OSS、腾讯 COS、S3 兼容存储；提交 `MINIO` 与未知类型一样返回 `STORAGE_PROVIDER_UNAVAILABLE`。
-- Flyway `V9__retire_minio_storage_configuration.sql` 只改数据，整个在一个事务里：历史空平台映射指向 MinIO 配置、又没有平台为空的文件时，映射改成当前默认平台（设置行 `version` 加 1）；然后按控制台删除的同样条件（不是默认平台或历史映射、没有文件引用、没有进行中或待清理的探针）软删除 MinIO 配置。还有删不掉的 MinIO 配置时报 `MINIO_CONFIG_REMAINS`，整个迁移回滚、服务不启动；这时先在控制台处理那条配置（换默认平台、等探针结束等），再启动。
+- Flyway `V9__retire_minio_storage_configuration.sql` 只改数据，整个在一个事务里：历史空平台映射指向 MinIO 配置、又没有平台为空的文件时，映射改成当前默认平台（设置行 `version` 加 1）；然后按控制台删除的同样条件（不是默认平台或历史映射、没有文件引用、没有进行中或待清理的探针）软删除 MinIO 配置。还有删不掉的 MinIO 配置时报 `MINIO_CONFIG_REMAINS`，整个迁移回滚、服务不启动。这时先换回 2.1.4（V9 没有生效，数据不用还原），处理好拦住它的原因再升 2.1.5：它还是默认平台，就在控制台换默认平台；它有探针在跑，就等探针结束。有文件登记在它名下、有平台为空的文件靠它的映射读取、或它的探针清理没有成功，这三种控制台处理不了，要先在库里处理好对应的记录。
 - `AGENTS.md` 要求默认与历史空平台映射保持稳定、被引用的配置不许删。V9 是一次性例外：只在映射指向的 MinIO 服务端已经不在、且没有平台为空的文件时才改映射；规则本身不变。
 - 回滚：停 ai，换回 2.1.4（utils 2.3.0）。V9 的数据改动不影响旧版本启动；要连数据一起还原，在一个事务里把那条 MinIO 配置的 `is_deleted` 改回 `false`、设置行的 `legacy_null_platform` 改回原平台，并删掉 `flyway_schema_history` 里 V9 这一条（不删的话以后重新升级时 V9 不会再跑）。

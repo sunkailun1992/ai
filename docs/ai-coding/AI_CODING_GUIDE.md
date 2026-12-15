@@ -102,7 +102,7 @@
 
 - 表结构只由本服务 `src/main/resources/db/migration` 的 Flyway 迁移管理；已提交的迁移文件不修改，改结构只新增 `V<下一个>__<说明>.sql`；新库保持空库，由服务首次启动时的 Flyway 建表，不手工执行任何公共脚本。
 - Seata AT 的 `undo_log` 在 `V1__baseline.sql` 里；数据源块固定 `spring.datasource.dynamic.seata: true`，不设总开关；建池时 Seata AT 代理就检查该表，utils 在创建任何 Bean 之前先执行 Flyway 迁移，新空库首次启动即建出该表。
-- H2 测试库结构 `src/test/resources/schema.sql`、`storage-schema.sql` 同步维护（测试启动类排除 Flyway，PostgreSQL 迁移由 `PostgresqlSchemaLiveTest` 在真库上验证）。
+- H2 测试库结构 `src/test/resources/schema.sql`、`storage-schema.sql` 同步维护（测试启动类排除 Flyway，PostgreSQL 迁移由 `src/integrationTest` 里的 `PostgresqlSchemaIT` 在 CI 的临时 PostgreSQL 容器里验证）。
 - 测试环境使用 `src/test/resources/schema.sql`。
 - 数据库访问统一使用 MyBatis-Plus Repository。
 - 不拼接用户输入形成 SQL。
