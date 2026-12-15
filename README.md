@@ -21,7 +21,7 @@
 - 患者分析助手：角色 Prompt 存在 `ai_role_prompt`，主服务解析后传给 `ai-agent` 执行。
 - 数据库记忆：`ai_chat_memory` 只保存普通对话 user / assistant 文本上下文。
 - 调用审计：`ai_chat_message` 保存请求、响应、Agent、媒体摘要和错误摘要。
-- 私有文件：通过 DB 控制面与 X File Storage 统一接入 OSS / COS / MinIO / S3-compatible，保留既有文件的 token 展示模式；存储管理不等于新 User 直传 API。
+- 私有文件：通过 DB 控制面与 X File Storage 统一接入阿里云 OSS / 腾讯 COS / S3 兼容存储（RustFS 等），保留既有文件的 token 展示模式；存储管理不等于新 User 直传 API。
 
 ## 技术栈
 
@@ -267,7 +267,7 @@ PostgreSQL 启动修复补丁版本为 `1.6.4`，公共依赖精确固定 `com:u
 
 服务每次读取目录时核对部署 ID、别名、物理模型、能力四项，只有完全匹配才投影历史状态和 ISO 时间。允许 `VERIFIED`、`FAILED`、`UNKNOWN`，最多 256 项、128 KiB UTF-8。文件缺失、无法读取、内容非法或有重复匹配项时，目录继续可用，未匹配的条目显示未验证。文件由运维根据真实验收更新，建议原子替换。凭据或参数变化可能保留相同部署 ID，应同步撤下或更新受影响记录。记录只代表 `verifiedAt` 时刻的实测。目录凭据权限及上游请求范围保持原样。
 
-存储控制面使用本服务新增的 `ai_storage_configuration`、`ai_storage_setting`、`ai_storage_operation`，唯一来源是 DB。三个 profile 不再导入 `storage.yaml`。基础设施连接、DB/MQ、注册发现和观测配置仍属于 Nacos。运行须独立注入 `AI_STORAGE_KEK_B64`（32 字节随机主密钥的标准 Base64）、`AI_STORAGE_KEK_ID`（非秘密版本标识，默认 v1）及 `AI_STORAGE_ALLOWED_ORIGINS`（逗号分隔 MinIO/S3 完整 origin 白名单）。KEK 不复用 JWT/LiteLLM，也不从 Nacos/Spring 业务属性读取；缺 key/空 DB 不阻止其它 AI 功能启动，实际文件操作明确不可用。
+存储控制面使用本服务新增的 `ai_storage_configuration`、`ai_storage_setting`、`ai_storage_operation`，唯一来源是 DB。三个 profile 不再导入 `storage.yaml`。基础设施连接、DB/MQ、注册发现和观测配置仍属于 Nacos。运行须独立注入 `AI_STORAGE_KEK_B64`（32 字节随机主密钥的标准 Base64）、`AI_STORAGE_KEK_ID`（非秘密版本标识，默认 v1）及 `AI_STORAGE_ALLOWED_ORIGINS`（逗号分隔的 S3 兼容服务完整 origin 白名单）。KEK 不复用 JWT/LiteLLM，也不从 Nacos/Spring 业务属性读取；缺 key/空 DB 不阻止其它 AI 功能启动，实际文件操作明确不可用。
 
 管理接口统一要求活跃平台超级管理员及 `user:auth:manage`，列表/配置/设置也不能由普通用户读取：
 
@@ -278,7 +278,7 @@ PostgreSQL 启动修复补丁版本为 `1.6.4`，公共依赖精确固定 `com:u
 
 所有 mutator 要求 UUID requestId；config 更新/删除/probe 的 expectedVersion 对应治理 version，不是 configRevision。DELETE 的 requestId/expectedVersion 位于 query。成功使用 ApiResponse.data；失败保留标准安全错误分类，额外提供固定 failureCode，不返回 SDK 正文、密文、签名 URL 或对象 key。相同主体+requestId+请求返回已有操作，不重发外部写；异请求复用返回 `STORAGE_REQUEST_ID_REUSED`。操作 UNKNOWN 是已知结果未知的资源（200），NOT_FOUND 是无记录（404），两者都不允许自动 POST 重发。
 
-provider/platform/endpoint/bucket/region 创建后固定；KEEP 必须省略两项凭据，REPLACE 必须完整提供两项且不接受掩码。COS region 必填并派生标准 endpoint；MinIO/S3 私有 origin 必须命中引导白名单。TTL 为 60–3600 秒，默认上传 60/读取 1800；上传上限 50 MiB。`uploadEnabled=false` 只阻止新写，原文件按保存的 platform 读取；历史 null platform 使用初始化时绑定、后续不可变的 legacyNullPlatform，不随默认切换。已签名凭证在 TTL 内可能仍有效。引用/default/固定历史映射配置不能删，软删不触及任何物理对象。
+provider/platform/endpoint/bucket/region 创建后固定；KEEP 必须省略两项凭据，REPLACE 必须完整提供两项且不接受掩码。COS region 必填并派生标准 endpoint；S3 兼容服务的私有 origin 必须命中引导白名单。TTL 为 60–3600 秒，默认上传 60/读取 1800；上传上限 50 MiB。`uploadEnabled=false` 只阻止新写，原文件按保存的 platform 读取；历史 null platform 使用初始化时绑定、后续不可变的 legacyNullPlatform，不随默认切换。已签名凭证在 TTL 内可能仍有效。引用/default/固定历史映射配置不能删，软删不触及任何物理对象。
 
 存储控制面三表的结构与初始设置行已并入 Flyway `V1__baseline.sql`，不修改 ai_file_object 行。首次受控迁移由运维私有备份旧配置与计数，启动新版本的 typed unconfigured 状态后，以同一管理 API 创建原 legacyPlatform 并 CAS 导入真实 baseDir/TTL/大小/固定 null 映射；不由外部脚本自行加密或直库写业务 SQL。旧 Nacos dataId 仅保留供明确旧版回滚，不是新版本 fallback。
 
@@ -303,3 +303,11 @@ provider/platform/endpoint/bucket/region 创建后固定；KEEP 必须省略两�
 未知异常仍返回 HTTP 500，兜底响应只含固定 `AI_REQUEST_FAILED`，不再拼接异常消息，也不记录原始异常文本。真实 Advice 与合成抛错 Controller 的 HTTP 回归覆盖包含合成凭据、内部 URL、SQL 标记的直接/嵌套异常，验证均不回显；已有公开入参错误的 400 状态和定制文案保持。
 
 回归将生产 Advice 与真实 Controller 一起加载，分别开启/关闭静态资源映射，验证全部 21 个退役路由及任意缺失路由均为安全 404，同时保留文件 view GET/HEAD。离线构建与修复后实际部署的重新读回分别验收；首次实际 500 证据保留，不重写成原先已通过。
+
+## 2.1.5 MinIO 退役，S3 兼容改用 AWS SDK v2
+
+- 依赖 utils 2.4.0：它删了 MinIO 平台，S3 兼容存储改走 X File Storage 的 Amazon S3 V2 平台（AWS SDK for Java v2）。NAS 上的 MinIO 服务端换成了 RustFS，在控制台里按“S3 兼容存储”（`S3_COMPATIBLE`）配置：路径式访问，区域留空时按 `us-east-1` 签名；连接 3 秒、读写 5 秒，不重试、不跟随重定向。阿里云 OSS、腾讯 COS 与默认上传平台都不变。
+- 控制台的存储类型只剩阿里云 OSS、腾讯 COS、S3 兼容存储；提交 `MINIO` 与未知类型一样返回 `STORAGE_PROVIDER_UNAVAILABLE`。
+- Flyway `V9__retire_minio_storage_configuration.sql` 只改数据，整个在一个事务里：历史空平台映射指向 MinIO 配置、又没有平台为空的文件时，映射改成当前默认平台（设置行 `version` 加 1）；然后按控制台删除的同样条件（不是默认平台或历史映射、没有文件引用、没有进行中或待清理的探针）软删除 MinIO 配置。还有删不掉的 MinIO 配置时报 `MINIO_CONFIG_REMAINS`，整个迁移回滚、服务不启动；这时先在控制台处理那条配置（换默认平台、等探针结束等），再启动。
+- `AGENTS.md` 要求默认与历史空平台映射保持稳定、被引用的配置不许删。V9 是一次性例外：只在映射指向的 MinIO 服务端已经不在、且没有平台为空的文件时才改映射；规则本身不变。
+- 回滚：停 ai，换回 2.1.4（utils 2.3.0）。V9 的数据改动不影响旧版本启动；要连数据一起还原，在一个事务里把那条 MinIO 配置的 `is_deleted` 改回 `false`、设置行的 `legacy_null_platform` 改回原平台，并删掉 `flyway_schema_history` 里 V9 这一条（不删的话以后重新升级时 V9 不会再跑）。
