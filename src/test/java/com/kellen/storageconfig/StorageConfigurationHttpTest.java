@@ -48,7 +48,7 @@ class StorageConfigurationHttpTest {
     }
     @Test void createUsesWhiteListResponseAndHttpUnknownFieldsCannotModifyLocation() throws Exception {
         String request=UUID.randomUUID().toString();
-        String body="{\"requestId\":\""+request+"\",\"name\":\"HTTP合成存储\",\"provider\":\"MINIO\",\"endpoint\":\"http://127.0.0.1:19000\",\"bucket\":\"fixture-bucket\",\"region\":\"us-east-1\",\"uploadEnabled\":true,\"credentialAction\":\"REPLACE\",\"accessKeyId\":\"synthetic-http-access\",\"secretKey\":\"synthetic-http-secret\"}";
+        String body="{\"requestId\":\""+request+"\",\"name\":\"HTTP合成存储\",\"provider\":\"S3_COMPATIBLE\",\"endpoint\":\"http://127.0.0.1:19000\",\"bucket\":\"fixture-bucket\",\"region\":\"us-east-1\",\"uploadEnabled\":true,\"credentialAction\":\"REPLACE\",\"accessKeyId\":\"synthetic-http-access\",\"secretKey\":\"synthetic-http-secret\"}";
         var created=call("POST","/storage-configurations",admin(),body);assertThat(created.statusCode()).isEqualTo(201);
         assertThat(created.body()).doesNotContain("synthetic-http-access","synthetic-http-secret","ciphertext","nonce","accessKeyId");
         var node=json.readTree(created.body());String id=node.path("data").path("result").path("id").asText();

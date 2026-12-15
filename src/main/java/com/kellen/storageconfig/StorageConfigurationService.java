@@ -36,7 +36,6 @@ public class StorageConfigurationService implements AutoCloseable {
         this.runtime=runtime;this.tx=new TransactionTemplate(manager);this.json=json;
     }
     public Capabilities capabilities(){return new Capabilities(List.of(
-            new Provider("MINIO","MinIO","AVAILABLE",true,false,null),
             new Provider("ALIYUN_OSS","阿里云 OSS","AVAILABLE",true,false,null),
             new Provider("TENCENT_COS","腾讯云 COS","AVAILABLE",false,true,null),
             new Provider("S3_COMPATIBLE","S3 兼容存储","AVAILABLE",true,false,null)),

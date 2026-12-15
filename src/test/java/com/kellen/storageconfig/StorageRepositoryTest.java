@@ -27,7 +27,7 @@ class StorageRepositoryTest {
         factory.setPlugins(interceptor);
         var repo=new SqlSessionTemplate(factory.getObject()).getMapper(StorageConfigurationRepository.class);
         var row=new StorageConfigurationEntity();row.id="fixture-config";row.platform="fixture-platform";row.name="合成私有存储";
-        row.provider="MINIO";row.endpoint="http://127.0.0.1:19000";row.bucket="fixture-bucket";row.uploadEnabled=true;
+        row.provider="S3_COMPATIBLE";row.endpoint="http://127.0.0.1:19000";row.bucket="fixture-bucket";row.uploadEnabled=true;
         row.keyId="fixture-key";row.nonce="fixture-nonce";row.ciphertext="fixture-ciphertext";row.credentialRevision=1;row.configRevision=1;row.version=1;
         row.credentialUpdatedAt=java.time.Instant.now();
         assertThat(repo.insert(row)).isEqualTo(1);

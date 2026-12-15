@@ -72,7 +72,7 @@ class PrivateStorageMetadataPersistenceTest {
         });
     }
     private void configured(String platform){
-        var row=new StorageConfigurationEntity();row.id=UUID.randomUUID().toString();row.platform=platform;row.provider="MINIO";
+        var row=new StorageConfigurationEntity();row.id=UUID.randomUUID().toString();row.platform=platform;row.provider="S3_COMPATIBLE";
         row.name="合成历史平台";row.endpoint="http://127.0.0.1:19000";row.bucket="fixture-bucket";row.uploadEnabled=false;
         row.credentialRevision=1;row.configRevision=1;row.version=1;row.credentialUpdatedAt=java.time.Instant.now();
         var encrypted=cipher.encrypt(StorageRuntimeRegistry.binding(row),new StorageCredentials("synthetic-access","synthetic-secret"));

@@ -18,15 +18,15 @@ class StorageCredentialCipherTest {
     @Test void authenticatedEncryptionUsesRandomNonceAndPreservesOnlyTheCorrectBinding() {
         var cipher = cipher();
         var credentials = new StorageCredentials("synthetic-access", "synthetic-storage-secret");
-        var first = cipher.encrypt("PLATFORM/config-1/MINIO/1", credentials);
-        var second = cipher.encrypt("PLATFORM/config-1/MINIO/1", credentials);
+        var first = cipher.encrypt("PLATFORM/config-1/S3_COMPATIBLE/1", credentials);
+        var second = cipher.encrypt("PLATFORM/config-1/S3_COMPATIBLE/1", credentials);
         assertThat(first.nonce()).isNotEqualTo(second.nonce());
         assertThat(first.ciphertext()).doesNotContain("synthetic-access", "synthetic-storage-secret");
-        var decoded = cipher.decrypt("PLATFORM/config-1/MINIO/1", first);
+        var decoded = cipher.decrypt("PLATFORM/config-1/S3_COMPATIBLE/1", first);
         assertThat(decoded.accessKeyId()).isEqualTo("synthetic-access");
         assertThat(decoded.secretKey()).isEqualTo("synthetic-storage-secret");
         assertThat(decoded.toString()).doesNotContain("synthetic");
-        assertThatThrownBy(() -> cipher.decrypt("PLATFORM/config-2/MINIO/1", first))
+        assertThatThrownBy(() -> cipher.decrypt("PLATFORM/config-2/S3_COMPATIBLE/1", first))
                 .isInstanceOf(StorageFailure.class).hasMessageNotContaining("synthetic");
     }
 

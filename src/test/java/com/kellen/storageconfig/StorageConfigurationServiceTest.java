@@ -39,12 +39,15 @@ class StorageConfigurationServiceTest {
         service=another(operationsRepo);
     }
     @AfterEach void close(){service.close();registry.close();}
-    Create create(String request,String name){return new Create(request,name,"MINIO","http://127.0.0.1:19000","fixture-bucket","us-east-1",true,"REPLACE","synthetic-access","synthetic-secret",null);}
+    Create create(String request,String name){return new Create(request,name,"S3_COMPATIBLE","http://127.0.0.1:19000","fixture-bucket","us-east-1",true,"REPLACE","synthetic-access","synthetic-secret",null);}
+    @Test void providerListHasNoMinio() {
+        assertThat(service.capabilities().providers()).extracting(Provider::code).containsExactly("ALIYUN_OSS","TENCENT_COS","S3_COMPATIBLE");
+    }
     @Test void sameRequestReturnsSameResultAndChangedSecretsCannotReuseTheRequestId() {
         String request=UUID.randomUUID().toString();var input=create(request,"合成存储");
         var first=service.create("admin",input);var repeated=service.create("admin",input);
         assertThat(first).isEqualTo(repeated);assertThat(service.list(1,20,null,null,null).total()).isEqualTo(1);
-        var changed=new Create(request,"合成存储","MINIO","http://127.0.0.1:19000","fixture-bucket","us-east-1",true,"REPLACE","synthetic-access","different-synthetic-secret",null);
+        var changed=new Create(request,"合成存储","S3_COMPATIBLE","http://127.0.0.1:19000","fixture-bucket","us-east-1",true,"REPLACE","synthetic-access","different-synthetic-secret",null);
         assertThatThrownBy(()->service.create("admin",changed)).isInstanceOf(StorageFailure.class).extracting(e->((StorageFailure)e).code()).isEqualTo("STORAGE_REQUEST_ID_REUSED");
         assertThat(jdbc.queryForObject("SELECT ciphertext FROM ai_storage_configuration",String.class)).doesNotContain("synthetic");
         assertThat(jdbc.queryForObject("SELECT operation_json FROM ai_storage_operation",String.class)).doesNotContain("synthetic-secret","accessKeyId","nonce","ciphertext");

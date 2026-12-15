@@ -28,7 +28,7 @@ class StorageRuntimeRegistryTest {
         registry.close();
     }
     private StorageConfigurationEntity row(StorageCredentialCipher c,long revision){
-        var r=new StorageConfigurationEntity();r.id="fixture-id";r.platform="fixture-platform";r.provider="MINIO";
+        var r=new StorageConfigurationEntity();r.id="fixture-id";r.platform="fixture-platform";r.provider="S3_COMPATIBLE";
         r.configRevision=revision;r.credentialRevision=revision;
         var encrypted=c.encrypt("PLATFORM/"+r.id+"/"+r.provider+"/"+revision,new StorageCredentials("synthetic","synthetic"));
         r.keyId=encrypted.keyId();r.nonce=encrypted.nonce();r.ciphertext=encrypted.ciphertext();return r;

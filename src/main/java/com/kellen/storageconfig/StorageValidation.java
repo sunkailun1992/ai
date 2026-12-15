@@ -10,7 +10,7 @@ public final class StorageValidation {
     public StorageValidation(Set<String> allowedOrigins) { this.allowedOrigins=Set.copyOf(allowedOrigins); }
     public record Location(String provider,String endpoint,String bucket,String region) { }
     public Location location(String provider,String endpoint,String bucket,String region) {
-        if (provider==null || !Set.of("MINIO","S3_COMPATIBLE","ALIYUN_OSS","TENCENT_COS").contains(provider))
+        if (provider==null || !Set.of("S3_COMPATIBLE","ALIYUN_OSS","TENCENT_COS").contains(provider))
             throw new StorageFailure("STORAGE_PROVIDER_UNAVAILABLE",400);
         if (bucket==null || !bucket.matches("[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]") || bucket.contains("..")) invalid();
         if (region!=null && !region.isBlank() && !region.matches("[a-z0-9-]{2,64}")) invalid();
