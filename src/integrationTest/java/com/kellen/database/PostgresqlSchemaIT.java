@@ -12,11 +12,12 @@ import com.kellen.memory.ChatMemoryEntity;
 import com.kellen.memory.ChatMemorySummaryEntity;
 import com.kellen.memory.PatientMemoryEntity;
 import com.kellen.prompt.AiRolePromptEntity;
+import com.kellen.test.containers.PostgresqlSchemaFixture;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -24,9 +25,12 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** 服务自己的 Flyway 迁移在独占 schema 上实际执行，并回归标识列、布尔、时间与大小写不敏感比较；不连接真实业务库。 */
-@EnabledIfEnvironmentVariable(named = "FLEET_PG_TEST_URL", matches = ".+")
-class PostgresqlSchemaLiveTest extends PostgresqlSchemaFixture {
+/**
+ * 服务自己的 Flyway 迁移在 CI 起的临时 PostgreSQL 18 上实际执行（每个测试独占 schema），并回归标识列、布尔、时间与
+ * 大小写不敏感比较。本机没有 Docker 时整类跳过。
+ */
+@Testcontainers(disabledWithoutDocker = true)
+class PostgresqlSchemaIT extends PostgresqlSchemaFixture {
 
     private static final List<String> TABLES = List.of("ai_chat_memory", "ai_chat_memory_summary", "ai_chat_message",
             "ai_file_object", "ai_model_selection", "ai_patient_memory", "ai_role_prompt", "ai_storage_configuration",
@@ -101,7 +105,7 @@ class PostgresqlSchemaLiveTest extends PostgresqlSchemaFixture {
         migrate("3");
         execute("INSERT INTO ai_storage_configuration(id, scope, platform, name, provider, endpoint, bucket, upload_enabled, key_id,"
                 + " nonce, ciphertext, credential_revision, config_revision, credential_updated_at, create_time, update_time)"
-                + " VALUES ('fixture-storage', 'PLATFORM', 'fixture-platform', 'fixture', 'MINIO', 'https://storage.invalid', 'fixture',"
+                + " VALUES ('fixture-storage', 'PLATFORM', 'fixture-platform', 'fixture', 'S3_COMPATIBLE', 'https://storage.invalid', 'fixture',"
                 + " false, 'k', 'n', 'c', 1, 1, TIMESTAMPTZ '2026-11-15 10:00:00+08', TIMESTAMPTZ '2026-11-15 10:00:00+08',"
                 + " TIMESTAMPTZ '2026-11-15 10:00:00+08')");
         migrate(null);
