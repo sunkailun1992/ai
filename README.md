@@ -311,3 +311,9 @@ provider/platform/endpoint/bucket/region 创建后固定；KEEP 必须省略两�
 - Flyway `V9__retire_minio_storage_configuration.sql` 只改数据，整个在一个事务里：历史空平台映射指向 MinIO 配置、又没有平台为空的文件时，映射改成当前默认平台（设置行 `version` 加 1）；然后按控制台删除的同样条件（不是默认平台或历史映射、没有文件引用、没有进行中或待清理的探针）软删除 MinIO 配置。还有删不掉的 MinIO 配置时报 `MINIO_CONFIG_REMAINS`，整个迁移回滚、服务不启动。这时先换回 2.1.4（V9 没有生效，数据不用还原），处理好拦住它的原因再升 2.1.5：它还是默认平台，就在控制台换默认平台；它有探针在跑，就等探针结束。有文件登记在它名下、有平台为空的文件靠它的映射读取、或它的探针清理没有成功，这三种控制台处理不了，要先在库里处理好对应的记录。
 - `AGENTS.md` 要求默认与历史空平台映射保持稳定、被引用的配置不许删。V9 是一次性例外：只在映射指向的 MinIO 服务端已经不在、且没有平台为空的文件时才改映射；规则本身不变。
 - 回滚：停 ai，换回 2.1.4（utils 2.3.0）。V9 的数据改动不影响旧版本启动；要连数据一起还原，在一个事务里把那条 MinIO 配置的 `is_deleted` 改回 `false`、设置行的 `legacy_null_platform` 改回原平台，并删掉 `flyway_schema_history` 里 V9 这一条（不删的话以后重新升级时 V9 不会再跑）。
+
+## 2.1.7 Nacos 地址不带默认值
+
+- 去掉 dev、test、prod 三套配置里 Nacos 地址的默认值（原为开发环境 Nacos 的私网地址，公开仓库不该带）：`custom.nacos-ip` 先读 `GITHUB_NACOS_DEV_SERVER_ADDR`、再读 `GITHUB_NACOS_SERVER_ADDR`，两者都缺时启动即失败（Nacos 配置解析报 `illegal URI: http://${GITHUB_NACOS_SERVER_ADDR}/…`），不再静默连到写在仓库里的地址；值由私有引导文件 `config/application-dev.*`、托管启动的 application.properties 或同名环境变量提供。
+- 生产代码与接口不变。
+- 回滚：换回上一版 Jar（上一版仍带默认地址）。
