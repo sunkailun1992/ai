@@ -5,11 +5,13 @@ import com.kellen.config.AiProperties;
 import com.kellen.file.MediaInput;
 import com.kellen.file.MediaInputValidator;
 import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -22,10 +24,19 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  *
  * <p>覆盖安全规范要求的多模态入参场景：数量超限、非法协议、非法 MIME、
  * 远程 Content-Type 校验，以及合法 URL 的正常转换。</p>
+ *
+ * <p>附件校验的合计时限另见 {@code com.kellen.file.MediaInputValidatorDeadlineTest}（注入单调时钟，不靠真实时间）。</p>
+ *
+ * <p>每个用例先 HEAD 再 GET 同一个本机服务，桩的响应都带 {@code Connection: close}，不依赖连接复用；校验器带自己的 HttpClient，用完关闭。</p>
  */
 class MediaInputValidatorTests {
 
     private final MediaInputValidator validator = new MediaInputValidator(testProperties(2)); // 上限设小，便于触发数量限制。
+
+    @AfterEach
+    void closeValidator() {
+        validator.close();
+    }
 
     /**
      * 验证空媒体列表按纯文本对话处理。
@@ -140,12 +151,13 @@ class MediaInputValidatorTests {
      * 构造只关心多模态限制的测试配置。
      *
      * @param maxMediaCount 媒体数量上限。
-     * @return 其余字段取默认值的配置对象。
+     * @return 其余字段取默认值的配置对象（附件校验合计时限取缺省 45 秒）。
      */
     private static AiProperties testProperties(int maxMediaCount) {
         return new AiProperties(
                 new AiProperties.DialogueProperties("patient-analysis", "测试提示词", maxMediaCount, 20971520, List.of("http", "https"),
-                        List.of("image/*", "text/plain", "application/json"), new AiProperties.MemoryProperties(20, 7)));
+                        List.of("image/*", "text/plain", "application/json"), Duration.ofSeconds(45),
+                        new AiProperties.MemoryProperties(20, 7)));
     }
 
     /**
@@ -159,6 +171,7 @@ class MediaInputValidatorTests {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             exchange.getResponseHeaders().add("Content-Type", contentType);
+            exchange.getResponseHeaders().add("Connection", "close");
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             if ("HEAD".equalsIgnoreCase(exchange.getRequestMethod())) {
                 exchange.sendResponseHeaders(200, -1);
@@ -184,11 +197,13 @@ class MediaInputValidatorTests {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/redirect", exchange -> {
             exchange.getResponseHeaders().add("Location", "/a.png");
+            exchange.getResponseHeaders().add("Connection", "close");
             exchange.sendResponseHeaders(302, -1);
             exchange.close();
         });
         server.createContext("/a.png", exchange -> {
             exchange.getResponseHeaders().add("Content-Type", contentType);
+            exchange.getResponseHeaders().add("Connection", "close");
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             if ("HEAD".equalsIgnoreCase(exchange.getRequestMethod())) {
                 exchange.sendResponseHeaders(200, -1);

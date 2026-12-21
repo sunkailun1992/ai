@@ -2,6 +2,8 @@ package com.ai.support;
 
 import com.kellen.http.internal.CanaryTargetResolver;
 import com.kellen.http.internal.FleetInternalHttp;
+import com.kellen.http.internal.FleetInternalHttpProperties;
+import com.kellen.resilience.FleetResilience;
 import org.springframework.cloud.client.DefaultServiceInstance;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.loadbalancer.DefaultResponse;
@@ -15,6 +17,7 @@ import reactor.core.scheduler.Schedulers;
 
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -68,12 +71,36 @@ public final class AgentInstances implements ReactiveLoadBalancer.Factory<Servic
     }
 
     /**
+     * 不熔断、各段超时取 utils 的缺省值（连接 2 秒、等响应头 8 秒、正文间隔 45 秒）。
+     *
      * @param signingKey 灰度授权的签名钥；不测灰度时可为空
      * @return 用本替身选实例的内部 HTTP 客户端
      */
     public FleetInternalHttp internalHttp(String signingKey) {
+        return internalHttp(signingKey, FleetResilience.disabled(), timeouts(Duration.ofSeconds(8), Duration.ofSeconds(45)));
+    }
+
+    /**
+     * @param signingKey 灰度授权的签名钥；不测灰度时可为空
+     * @param resilience 熔断与并发上限
+     * @param properties 各段超时与连接池
+     * @return 用本替身选实例的内部 HTTP 客户端
+     */
+    public FleetInternalHttp internalHttp(String signingKey, FleetResilience resilience, FleetInternalHttpProperties properties) {
         return new FleetInternalHttp(new CanaryTargetResolver(() -> signingKey, Clock.systemUTC()), this,
-                new BlockingLoadBalancerClient(this), null, null);
+                new BlockingLoadBalancerClient(this), null, null, resilience, properties);
+    }
+
+    /**
+     * 只改流式客户端的两段超时，其余取 utils 的缺省值（连接 2 秒、{@code RestClient} 读 5 秒、每个实例 50 条连接、排队 1 秒）。
+     *
+     * @param responseHeaderTimeout 等响应头
+     * @param bodyGapTimeout        正文两段数据之间
+     * @return 超时与连接池配置
+     */
+    public static FleetInternalHttpProperties timeouts(Duration responseHeaderTimeout, Duration bodyGapTimeout) {
+        return new FleetInternalHttpProperties(Duration.ofSeconds(2), Duration.ofSeconds(5), responseHeaderTimeout, bodyGapTimeout,
+                50, Duration.ofSeconds(1));
     }
 
     @Override

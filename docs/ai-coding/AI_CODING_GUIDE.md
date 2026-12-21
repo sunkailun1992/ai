@@ -10,7 +10,7 @@
 
 `ai` 是 AI 患者分析助手的主业务服务。它负责User 认证入口编排、文件 token、普通聊天记忆和调用审计。
 
-真实模型执行属于 `ai-agent` 或后续独立 Agent 服务。主 `ai` 服务只通过 Nacos AI Registry 读取 AgentCard，再调用 Agent 暴露的 HTTP 接口；不得重新引入 Spring AI 模型客户端、本地 Qdrant RAG 执行链、本地 Provider 切换或本地模型兜底。`qdrant.yaml` 仅作为备用向量数据库连接配置保留，是否实际连接由明确业务入口和开关控制。
+真实模型执行属于 `ai-agent` 或后续独立 Agent 服务。主 `ai` 服务经 utils 的内部 HTTP 客户端 `FleetInternalHttp` 在 Nacos 服务发现里选 `ai-agent` 的实例，调用它的 HTTP 接口（2.1.0 起不再读 Nacos AI Registry 的 AgentCard）；不得重新引入 Spring AI 模型客户端、本地 Qdrant RAG 执行链、本地 Provider 切换或本地模型兜底。
 
 ## 2. 构建与运行
 
@@ -37,16 +37,7 @@
 - `dubbo.yaml`
 - `local-canary.yaml`（仅 dev profile）
 
-`ai-spring.yaml`（原 `ai.yaml` 已合并进来）必须配置：
-
-- `ai.agent-client.timeout`
-- `ai.agent-registry.enabled`
-- `ai.agent-registry.server-addr`，必须引用 `reuse-configuration.yaml` 的 `${custom.infra-nacos-addr}`，不得写裸 IP。
-- `ai.agent-registry.namespace`，必须引用 `${custom.namespace}` 或环境变量。
-- `ai.agent-registry.context-path`
-- `ai.agent-registry.patient-analysis-agent-name`
-- `ai.dialogue.*`
-- `ai.wechat.*`
+`ai-spring.yaml`（原 `ai.yaml` 已合并进来）放本服务的框架与环境配置。`ai.dialogue.*` 都有代码缺省值，要改时才写进去，改后重启生效；键与缺省值见 [环境配置规范](ENVIRONMENT_CONFIG_SPEC.md)。
 
 不再配置：
 
@@ -56,6 +47,9 @@
 - `ai.google.*`
 - `ai.qwen.*`
 - `system_parameter.ai_provider`
+- `ai.agent-registry.*`（2.1.0 起经服务发现直连 ai-agent）
+- `ai.wechat.*`（微信入口已退役）
+- `ai.agent-client.timeout`（2.1.6 起等 ai-agent 的时限由 utils 的 `fleet.http.internal.*` 统一给）
 
 主服务不导入 Qdrant 连接配置（`qdrant.yaml` 已退役删除）；不允许主服务默认注入 Spring AI VectorStore 或绕过 Agent 体系执行本地 RAG。
 
@@ -64,7 +58,7 @@
 以下是职责分层，不是包名；代码按功能分包（见 `AI_DIRECTORY_STRUCTURE_GUIDE.md`），同一功能包内按这些职责拆类。
 
 - `controller`：HTTP 入参出参，不直接拼 Prompt，不接触 Agent SDK 或模型 SDK。
-- `config`：类型安全配置绑定、DDL 初始化和 Nacos AI Registry 配置。
+- `config`：类型安全配置绑定和 DDL 初始化。
 - `service`：业务编排和单一职责组件。
 - `dto`：接口请求/响应结构。
 - `entity`：数据库持久化实体。
@@ -74,8 +68,7 @@
 关键服务职责：
 
 - `AiDialogueService`：角色 Prompt、记忆裁剪、Agent 调用、审计和历史展示。
-- `NacosAiAgentRegistryClient`：使用 Nacos 3.x 官方 AI SDK 读取 AgentCard。
-- `AiAgentClient`：按 AgentCard 接口地址调用 `ai-agent`。
+- `AiAgentClient`：经 `FleetInternalHttp` 调用 `ai-agent`（服务发现选实例、熔断与超时、令牌交换换来的访问令牌）。
 - `RagRetrievalClient`：通过 Dubbo RPC 调用独立 `rag` 服务获取检索上下文；无资料或调用失败时返回空上下文，不阻断 Agent 调用。
 - `AiRolePromptService`：从 `ai_role_prompt` 解析角色 Prompt。
 - `DbChatMemoryService`：保存主服务可控的普通对话文本记忆。
@@ -86,8 +79,8 @@
 ## 5. Agent 调用规则
 
 - 主服务不得直接注入 `ChatClient`、`OpenAiChatModel`、Google SDK、DeepSeek SDK 或 Spring AI VectorStore。
-- 主服务不得保留本地 `baseUrl` 或服务发现兜底绕过 Nacos AI Registry。
-- Nacos AI Registry 没有对应 AgentCard 或接口地址时，应显式失败。
+- 主服务不配本地 `baseUrl`，也不绕回网关：经 `FleetInternalHttp` 在 Nacos 服务发现里选 `ai-agent` 的实例。
+- 没有可用实例、熔断打开或超时时显式失败，对话以出错提示结束，不回落到本地模型。
 - 患者分析 Agent：`patient-analysis-agent`。
 - Agent 接口协议当前使用 `HTTP+JSON`；患者分析接口开启流式传输。
 
@@ -133,7 +126,7 @@ bash -n scripts/check-nacos-ai-config.sh
 NACOS_USERNAME=nacos NACOS_PASSWORD=nacos bash scripts/check-nacos-ai-config.sh
 ```
 
-涉及 Nacos AI Registry、Agent 接口、DDL、文件 token 或会话归属时，必须执行相关测试或说明无法执行原因。
+涉及 Agent 接口、DDL、文件 token 或会话归属时，必须执行相关测试或说明无法执行原因。
 
 个人 XXL-JOB 已退役，不再新增其依赖、配置类或 `xxl-job.yaml` 导入。调度选用 NAS 独立 Conductor OSS，通过 REST 接入；业务 Java 调度接口尚未实现；个人服务已统一 Java 21，需要时再评估 Conductor Java SDK，本轮不引入。
 

@@ -10,7 +10,6 @@ import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
 import com.kellen.agent.AiAgentClient;
 import com.kellen.agent.AiModelSelectionService;
 import com.kellen.auth.AiRequestIdentityResolver;
-import com.kellen.config.AiAgentClientProperties;
 import com.kellen.config.AiProperties;
 import com.kellen.config.mybatis.MyMetaObjectHandler;
 import com.kellen.conversation.AiDialogueController;
@@ -194,14 +193,14 @@ class AiAuditColumnsFromLoginUserTest {
         DbChatMemoryService dbChatMemoryService(AiChatMemoryRepository memory, ChatMemorySummaryRepository summaries) {
             return new DbChatMemoryService(memory, summaries, new AiProperties(new AiProperties.DialogueProperties(
                     "patient-analysis", "fixture", 4, 20971520, List.of("http", "https"), List.of("image/*", "text/plain"),
-                    new AiProperties.MemoryProperties(20, 7))));
+                    Duration.ofSeconds(45), new AiProperties.MemoryProperties(20, 7))));
         }
 
         @Bean
         AiAgentClient aiAgentClient(Environment environment) {
             AiModelSelectionService selection = mock(AiModelSelectionService.class);
             when(selection.currentProvider()).thenReturn("qwen");
-            return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"), selection,
+            return new AiAgentClient(selection,
                     AgentTokenFixture.fixedToken("fixture-agent-token"), com.ai.support.AgentInstances
                             .of("ai-agent", () -> environment.getRequiredProperty("test.agent.stream-url")).internalHttp(null),
                     com.ai.support.UserContextTestModes.of("off"));

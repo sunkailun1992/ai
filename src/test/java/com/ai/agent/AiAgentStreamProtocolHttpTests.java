@@ -2,7 +2,6 @@ package com.ai.agent;
 
 import com.kellen.agent.AiAgentClient;
 import com.kellen.agent.AiModelSelectionService;
-import com.kellen.config.AiAgentClientProperties;
 import com.kellen.audit.ChatAuditService;
 import com.kellen.auth.AiRequestIdentity;
 import com.kellen.conversation.AiChatRequest;
@@ -89,6 +88,17 @@ class AiAgentStreamProtocolHttpTests {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("AI_AGENT_STREAM_EMPTY")
                 .hasNoCause();
+        assertThat(requests.get()).isEqualTo(1);
+    }
+
+    /** ai-agent 每 15 秒发一行只有注释的心跳（服务间熔断设计稿“流式对话”）：夹在正文之间的注释行都跳过，正文不多不少、不乱序。 */
+    @Test
+    void commentsAreSkipped() {
+        AiAgentClient client = client(200, "text/event-stream",
+                ":keep-alive\n\ndata: synthetic-one\n\n:keep-alive\n\n:keep-alive\ndata: synthetic-two\n\n:keep-alive\n\n");
+
+        assertThat(stream(client).collectList().block(Duration.ofSeconds(5)))
+                .containsExactly("synthetic-one", "synthetic-two");
         assertThat(requests.get()).isEqualTo(1);
     }
 
@@ -256,8 +266,7 @@ class AiAgentStreamProtocolHttpTests {
     }
 
     private AiAgentClient client() {
-        return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"),
-                mock(AiModelSelectionService.class), com.ai.support.AgentTokenFixture.fixedToken("fixture-agent-token"),
+        return new AiAgentClient(mock(AiModelSelectionService.class), com.ai.support.AgentTokenFixture.fixedToken("fixture-agent-token"),
                 com.ai.support.AgentInstances.of("ai-agent", "http://127.0.0.1:" + server.port()).internalHttp(null),
                 com.ai.support.UserContextTestModes.of("off"));
     }

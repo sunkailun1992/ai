@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.BadSqlGrammarException;
 
 import java.sql.SQLSyntaxErrorException;
-import java.time.Duration;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,7 +24,7 @@ class AiModelSelectionServiceTests {
         when(repository.findByConfigKey("default-agent-provider")).thenReturn(Optional.empty());
         when(repository.save(any(AiModelSelectionEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
         AiModelSelectionService service = new AiModelSelectionService(
-                new AiAgentClientProperties(Duration.ofSeconds(8), "qwen"), repository, mock(AiControlPlaneAdministrator.class));
+                new AiAgentClientProperties("qwen"), repository, mock(AiControlPlaneAdministrator.class));
         service.initialize();
 
         assertEquals("qwen", service.currentProvider());
@@ -40,7 +39,7 @@ class AiModelSelectionServiceTests {
                 new SQLSyntaxErrorException("Table 'ai.ai_model_selection' doesn't exist")
         ));
         AiModelSelectionService service = new AiModelSelectionService(
-                new AiAgentClientProperties(Duration.ofSeconds(8), "deepseek"), repository, mock(AiControlPlaneAdministrator.class));
+                new AiAgentClientProperties("deepseek"), repository, mock(AiControlPlaneAdministrator.class));
 
         service.initialize();
 

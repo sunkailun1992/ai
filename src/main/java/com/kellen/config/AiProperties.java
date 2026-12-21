@@ -3,6 +3,7 @@ package com.kellen.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
+import java.time.Duration;
 import java.util.List;
 
 /**
@@ -22,13 +23,15 @@ public record AiProperties(
     /**
      * 对话业务配置：默认角色、多模态安全限制和记忆窗口。
      *
-     * @param defaultRole           调用方未传 role 时使用的默认 AI 角色。
-     * @param defaultSystemPrompt   数据库角色缺失时使用的极简兜底系统提示词。
-     * @param maxMediaCount         单次多模态请求最多允许的媒体数量。
-     * @param maxMediaBytes         单个远程媒体读取的最大字节数。
-     * @param allowedMediaSchemes   允许读取的媒体 URL 协议白名单。
-     * @param allowedMediaMimeTypes 允许读取的媒体 MIME 白名单，支持 image/* 这类通配。
-     * @param memory                对话记忆窗口配置。
+     * @param defaultRole            调用方未传 role 时使用的默认 AI 角色。
+     * @param defaultSystemPrompt    数据库角色缺失时使用的极简兜底系统提示词。
+     * @param maxMediaCount          单次多模态请求最多允许的媒体数量。
+     * @param maxMediaBytes          单个远程媒体读取的最大字节数。
+     * @param allowedMediaSchemes    允许读取的媒体 URL 协议白名单。
+     * @param allowedMediaMimeTypes  允许读取的媒体 MIME 白名单，支持 image/* 这类通配。
+     * @param mediaValidationTimeout 一次请求校验全部远程附件（探测类型、读取内容、跟随跳转）合计最多多久，缺省 45 秒，须为正数；
+     *                               每次连接与读的超时取原来的值与剩余时间中较小的（服务间熔断设计稿“流式对话”）。
+     * @param memory                 对话记忆窗口配置。
      */
     public record DialogueProperties(
             @DefaultValue("patient-analysis") String defaultRole,
@@ -39,6 +42,7 @@ public record AiProperties(
             @DefaultValue({"http", "https"}) List<String> allowedMediaSchemes,
             @DefaultValue({"image/*", "audio/*", "video/*", "application/pdf", "text/plain", "text/markdown", "text/csv", "application/json"})
             List<String> allowedMediaMimeTypes,
+            @DefaultValue("45s") Duration mediaValidationTimeout,
             @DefaultValue MemoryProperties memory
     ) {
     }

@@ -5,7 +5,6 @@ import com.ai.support.AgentStub;
 import com.ai.support.ResourceServerFixture;
 import com.ai.support.TestIdentities;
 import com.ai.support.UserContextTestModes;
-import com.kellen.config.AiAgentClientProperties;
 import com.kellen.security.oauth2.FleetAuthenticationToken;
 import com.kellen.security.oauth2.SecurityContextResult;
 import com.kellen.security.oauth2.client.FleetOAuth2ClientAutoConfiguration;
@@ -217,7 +216,7 @@ class AiAgentClientTxnTokenTest {
     private AiAgentClient client(String mode) {
         AiModelSelectionService selection = mock(AiModelSelectionService.class);
         when(selection.currentProvider()).thenReturn("qwen");
-        return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"), selection, oauth2Clients,
+        return new AiAgentClient(selection, oauth2Clients,
                 AgentInstances.of("ai-agent", AGENT.baseUrl()).internalHttp(null), UserContextTestModes.of(mode));
     }
 

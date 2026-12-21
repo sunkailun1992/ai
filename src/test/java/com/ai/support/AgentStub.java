@@ -12,11 +12,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * 本机回环上的 ai-agent 替身：患者分析流式接口回一段 typed-sse-v1 文本，模型查询接口回固定模型；记下每个请求的方法、路径、请求头与正文。
+ * 每个响应都带 {@code Connection: close}，不复用连接。{@link #stall()} 之后的请求只记下、不回响应头，直到关闭替身（卡死的 ai-agent）。
  */
 public final class AgentStub implements AutoCloseable {
 
@@ -31,7 +33,11 @@ public final class AgentStub implements AutoCloseable {
 
     private final List<Received> received = new CopyOnWriteArrayList<>();
 
+    private final CountDownLatch closed = new CountDownLatch(1);
+
     private volatile String answer = "synthetic-answer";
+
+    private volatile boolean stalled;
 
     private AgentStub() throws IOException {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
@@ -90,8 +96,16 @@ public final class AgentStub implements AutoCloseable {
         answer = "synthetic-answer";
     }
 
+    /**
+     * 之后的请求只记下、不回响应头，直到关闭替身。
+     */
+    public void stall() {
+        stalled = true;
+    }
+
     @Override
     public void close() {
+        closed.countDown();
         server.stop(0);
         executor.shutdownNow();
     }
@@ -101,7 +115,17 @@ public final class AgentStub implements AutoCloseable {
         exchange.getRequestHeaders().forEach((name, values) -> headers.put(name.toLowerCase(), String.join(",", values)));
         String requestBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         received.add(new Received(exchange.getRequestMethod(), exchange.getRequestURI().getPath(), headers, requestBody));
+        if (stalled) {
+            try {
+                closed.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+            return;
+        }
         exchange.getResponseHeaders().set("Content-Type", contentType);
+        exchange.getResponseHeaders().set("Connection", "close");
         if (stream) {
             exchange.getResponseHeaders().set("X-AI-Stream-Protocol", "typed-sse-v1");
         }

@@ -3,16 +3,27 @@ package com.kellen.agent;
 import com.ai.support.AgentInstances;
 import com.ai.support.AgentStub;
 import com.kellen.config.AiAgentClientProperties;
+import com.kellen.http.internal.CallRejectedIOException;
+import com.kellen.http.internal.FleetInternalHttp;
+import com.kellen.resilience.FleetResilience;
+import com.kellen.resilience.ResilienceMode;
+import com.kellen.resilience.ResilienceSettings;
+import com.kellen.resilience.ResilienceSettings.Limits;
+import com.kellen.resilience.ResilienceSettings.WindowType;
 import com.kellen.security.oauth2.client.FleetOAuth2Clients;
 import com.kellen.traffic.CanaryContext;
 import com.kellen.traffic.CanaryGrant;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.RecordComponent;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -20,6 +31,10 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -88,10 +103,46 @@ class AiAgentClientTest {
         assertThat(stable.received()).isEmpty();
     }
 
+    /**
+     * 查模型名不再另包限时，只靠内部 HTTP 等响应头的时限（服务间熔断设计稿“内部 HTTP”）：卡住的 ai-agent 每次都计入熔断，
+     * 卡住 5 次后熔断打开，第 6 次不发出去、立刻失败。等响应头调成 200 毫秒，熔断按设计稿缺省（最近 10 次里至少 5 次、失败过半就打开）。
+     */
+    @Test
+    void theModelLookupIsCountedByTheBreaker() {
+        AgentInstances instances = AgentInstances.of("ai-agent", stable.baseUrl());
+        // JVM 里第一个 Netty 请求要几百毫秒（加载类、起事件循环），会吃掉调短的 200 毫秒：先用缺省超时的客户端正常查一次。
+        assertThat(client(instances).model("qwen").model()).isEqualTo("synthetic-model");
+        stable.reset();
+        stable.stall();
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        FleetResilience resilience = new FleetResilience(new ResilienceSettings(ResilienceMode.ENFORCE,
+                new Limits(WindowType.COUNT, 10, 5, 50f, Duration.ofSeconds(10), 50), 32, Map.of()), meters);
+        try (FleetInternalHttp http = instances.internalHttp(KEY, resilience,
+                AgentInstances.timeouts(Duration.ofMillis(200), Duration.ofSeconds(45)))) {
+            AiAgentClient client = client(http);
+            for (int i = 0; i < 5; i++) {
+                assertThatThrownBy(() -> client.model("qwen")).isInstanceOf(WebClientRequestException.class)
+                        .hasCauseInstanceOf(HttpTimeoutException.class);
+            }
+            awaitUntil(() -> stable.received().size() == 5);
+
+            assertThatThrownBy(() -> client.model("qwen")).isInstanceOf(WebClientRequestException.class)
+                    .hasCauseInstanceOf(CallRejectedIOException.class);
+            assertThat(stable.received()).as("第 6 次没有发到 ai-agent").hasSize(5);
+            Counter rejected = meters.find("fleet.resilience.rejections")
+                    .tags("target", "ai-agent", "lane", "stable", "reason", "breaker").counter();
+            assertThat(rejected).isNotNull();
+            assertThat(rejected.count()).isEqualTo(1);
+        } finally {
+            // 换成 off 会停用熔断器，打开状态的定时转换不会留到后面的用例里。
+            resilience.apply(ResilienceSettings.DISABLED);
+        }
+    }
+
     @Test
     void noGatewayUrlIsConfiguredAnyMore() throws IOException {
         assertThat(Arrays.stream(AiAgentClientProperties.class.getRecordComponents()).map(RecordComponent::getName))
-                .containsExactly("timeout", "defaultProvider");
+                .containsExactly("defaultProvider");
         try (InputStream dev = getClass().getResourceAsStream("/application-dev.yml")) {
             assertThat(new String(dev.readAllBytes(), StandardCharsets.UTF_8))
                     .doesNotContain("gateway-base-url", "LOCAL_CANARY_GATEWAY_BASE_URL", "agent-client");
@@ -105,13 +156,25 @@ class AiAgentClientTest {
     }
 
     private static AiAgentClient client(AgentInstances instances) {
+        return client(instances.internalHttp(KEY));
+    }
+
+    private static AiAgentClient client(FleetInternalHttp internalHttp) {
         FleetOAuth2Clients oauth2 = mock(FleetOAuth2Clients.class);
         when(oauth2.webClientConfiguration(AiAgentClient.AGENT_REGISTRATION)).thenReturn(builder -> builder.filter((request, next) ->
                 next.exchange(ClientRequest.from(request).header("Authorization", "Bearer exchanged-fixture").build())));
         AiModelSelectionService selection = mock(AiModelSelectionService.class);
         when(selection.currentProvider()).thenReturn("qwen");
-        return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"), selection, oauth2,
-                instances.internalHttp(KEY), com.ai.support.UserContextTestModes.of("off"));
+        return new AiAgentClient(selection, oauth2, internalHttp, com.ai.support.UserContextTestModes.of("off"));
+    }
+
+    /** 有总时限的条件等待：每 10 毫秒看一次，最多 5 秒。 */
+    private static void awaitUntil(BooleanSupplier condition) {
+        long started = System.nanoTime();
+        while (!condition.getAsBoolean()) {
+            assertThat(System.nanoTime() - started).as("5 秒内没有等到条件成立").isLessThan(TimeUnit.SECONDS.toNanos(5));
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+        }
     }
 
     private static CanaryContext.Snapshot snapshot(String service, String tag) {

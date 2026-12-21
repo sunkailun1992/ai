@@ -5,7 +5,6 @@ import com.ai.support.FixtureUsers;
 import com.ai.support.ResourceServerFixture;
 import com.kellen.audit.ChatAuditService;
 import com.kellen.auth.AiRequestIdentityResolver;
-import com.kellen.config.AiAgentClientProperties;
 import com.kellen.conversation.AiDialogueController;
 import com.kellen.conversation.AiDialogueService;
 import com.kellen.file.MediaInputValidator;
@@ -284,7 +283,7 @@ class AiAgentClientTokenExchangeTest {
         AiAgentClient aiAgentClient(FleetOAuth2Clients oauth2Clients, Environment environment) {
             AiModelSelectionService selection = mock(AiModelSelectionService.class);
             when(selection.currentProvider()).thenReturn("qwen");
-            return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"), selection, oauth2Clients,
+            return new AiAgentClient(selection, oauth2Clients,
                     com.ai.support.AgentInstances.of("ai-agent", () -> environment.getRequiredProperty("test.agent.stream-url"))
                             .internalHttp(null), com.ai.support.UserContextTestModes.of("off"));
         }
