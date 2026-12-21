@@ -1,5 +1,6 @@
 package com.ai.support;
 
+import com.kellen.security.http.servlet.FleetSecurityHeadersAutoConfiguration;
 import com.kellen.security.oauth2.FleetResourceServerAutoConfiguration;
 import com.kellen.security.oauth2.SecurityContextRpcService;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -21,10 +22,15 @@ import java.util.List;
  *
  * <p>测试类的 properties 里要带上 {@link #ISSUER}，资源服务器自动配置按这个属性装配。本类放在
  * {@code com.ai} 下，不在 {@code TestAiApplication} 的组件扫描范围里。</p>
+ *
+ * <p>自动配置在这里逐个列出，不像正式启动那样全部装上：安全头在请求开头写（utils 2.5.1 的
+ * {@link FleetSecurityHeadersAutoConfiguration}）也要列上，否则测试里安全头还是等过滤器链返回才补写，和流式推送的线程同时改响应头。
+ * utils 再加 servlet 安全类的自动配置时，这里一起列上。</p>
  */
 @TestConfiguration(proxyBeanMethods = false)
 @ImportAutoConfiguration({SecurityAutoConfiguration.class, ServletWebSecurityAutoConfiguration.class,
-        SecurityFilterAutoConfiguration.class, FleetResourceServerAutoConfiguration.class})
+        SecurityFilterAutoConfiguration.class, FleetResourceServerAutoConfiguration.class,
+        FleetSecurityHeadersAutoConfiguration.class})
 public class ResourceServerFixture {
 
     /**

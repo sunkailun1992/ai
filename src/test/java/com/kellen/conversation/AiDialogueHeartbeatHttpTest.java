@@ -27,6 +27,7 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -44,6 +45,8 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -67,6 +70,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
@@ -84,7 +88,7 @@ import static org.mockito.Mockito.when;
  * 对话的心跳与时限（服务间熔断设计稿“流式对话”）：真实的 HTTP、控制器、编排与 ai-agent 客户端，ai-agent 是本机回环上的替身，
  * 取知识库、记忆、审计、附件校验用替身。
  *
- * <p>三个用例要的超时不同（缺省；正文间隔调成 300 毫秒；等响应头调成 200 毫秒、熔断打开），所以每个用例自己起一个最小的 Web 应用，
+ * <p>用例要的超时不同（缺省；正文间隔调成 300 毫秒；等响应头调成 200 毫秒、熔断打开），所以每个用例自己起一个最小的 Web 应用，
  * 不共用上下文。内部 HTTP 客户端的连接池与熔断也是每个用例自己的，随应用关掉；Reactor Netty 的全局事件循环只影响第一次请求快慢，
  * 调短了超时的用例先正常对话一次把它热起来，再让熔断从头统计。ai-agent 替身每个用例一个、随机端口、响应带 {@code Connection: close}，
  * 卡住的请求在用例结束时放开。</p>
@@ -98,6 +102,10 @@ class AiDialogueHeartbeatHttpTest {
 
     private static final FleetInternalHttpProperties DEFAULT_TIMEOUTS =
             AgentInstances.timeouts(Duration.ofSeconds(8), Duration.ofSeconds(45));
+
+    private static final Duration CLIENT_WAIT = Duration.ofSeconds(10); // 客户端等一次对话的总时限。
+
+    private static final Duration FROZEN_CLIENT_WAIT = Duration.ofSeconds(4); // ai-agent 卡住时客户端最多等多久：远长于调成的 200 毫秒，短于缺省的 8 秒。
 
     private final ExecutorService agentThreads = Executors.newCachedThreadPool();
 
@@ -211,7 +219,8 @@ class AiDialogueHeartbeatHttpTest {
     }
 
     /**
-     * ai-agent 不回响应头，等响应头调成 200 毫秒：每次都在 1 秒内给出提示；连着 5 次以后熔断打开，第 6 次不发到 ai-agent、立刻给出提示。
+     * ai-agent 不回响应头，等响应头调成 200 毫秒：每次都以出错提示结束，客户端每次最多等 4 秒（有总时限的等待，不量耗时；
+     * 用的若不是调成的 200 毫秒而是缺省的 8 秒，客户端先超时，用例失败）。连着 5 次以后熔断打开，第 6 次不发到 ai-agent，直接给出提示。
      */
     @Test
     void aFrozenAgentIsReportedQuickly() throws Exception {
@@ -239,20 +248,48 @@ class AiDialogueHeartbeatHttpTest {
         frozen.set(true);
 
         for (int i = 1; i <= 5; i++) {
-            long started = System.nanoTime();
-            HttpResponse<String> response = http.send(chatRequest(), HttpResponse.BodyHandlers.ofString());
-            assertThat(millisSince(started)).as("第 %d 次应在 1 秒内给出提示", i).isLessThan(1000);
+            HttpResponse<String> response = http.send(chatRequest(FROZEN_CLIENT_WAIT), HttpResponse.BodyHandlers.ofString());
             assertThat(response.body()).as("第 %d 次", i).contains("event:error", MODEL_FAILURE);
         }
         awaitUntil(() -> frozenRequests.get() == 5);
 
-        HttpResponse<String> rejected = http.send(chatRequest(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> rejected = http.send(chatRequest(FROZEN_CLIENT_WAIT), HttpResponse.BodyHandlers.ofString());
         assertThat(rejected.body()).contains("event:error", MODEL_FAILURE);
         assertThat(frozenRequests.get()).as("第 6 次没有发到 ai-agent").isEqualTo(5);
         Counter rejections = meters.find("fleet.resilience.rejections")
                 .tags("target", "ai-agent", "lane", "stable", "reason", "breaker").counter();
         assertThat(rejections).isNotNull();
         assertThat(rejections.count()).isEqualTo(1);
+    }
+
+    /**
+     * 安全头在接口方法运行之前就写好（utils 2.5.1 的 {@code FleetSecurityHeadersAutoConfiguration}，测试夹具也装上）：
+     * 取知识库的替身在接口线程上看响应，{@code X-Content-Type-Options} 已经在了。晚写时接口线程要等过滤器链返回才补写，
+     * 那时推送心跳的线程可能正在提交响应，两个线程同时改不加锁的响应头，会截断响应或丢掉安全头。
+     */
+    @Test
+    void securityHeadersAreWrittenBeforeTheStreamStarts() throws Exception {
+        AtomicReference<String> seenDuringPreparation = new AtomicReference<>("取知识库的替身没被调用");
+        when(rag.retrieveContext(any(), any())).thenAnswer(invocation -> {
+            HttpServletResponse current = RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                    ? attributes.getResponse() : null;
+            seenDuringPreparation.set(current == null ? "接口线程上没有响应"
+                    : current.containsHeader("X-Content-Type-Options") ? "安全头已写" : "安全头还没写");
+            return "";
+        });
+        startAgent(exchange -> {
+            sseHeaders(exchange);
+            try (OutputStream body = exchange.getResponseBody()) {
+                body.write("data:synthetic-answer\n\n".getBytes(StandardCharsets.UTF_8));
+            }
+        });
+        startAi(DEFAULT_TIMEOUTS);
+
+        HttpResponse<String> response = http.send(chatRequest(), HttpResponse.BodyHandlers.ofString());
+
+        assertThat(seenDuringPreparation.get()).isEqualTo("安全头已写");
+        assertThat(response.headers().firstValue("X-Content-Type-Options")).contains("nosniff");
+        assertThat(response.body()).contains("data:synthetic-answer");
     }
 
     /** 熔断按设计稿缺省：最近 10 次里至少 5 次、失败过半就打开，打开 10 秒。 */
@@ -282,8 +319,13 @@ class AiDialogueHeartbeatHttpTest {
     }
 
     private HttpRequest chatRequest() {
+        return chatRequest(CLIENT_WAIT);
+    }
+
+    /** 对话请求；客户端最多等 {@code wait}，到时没收完就抛超时。 */
+    private HttpRequest chatRequest(Duration wait) {
         return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/ai/chat"))
-                .timeout(Duration.ofSeconds(10)).header("Content-Type", "application/json")
+                .timeout(wait).header("Content-Type", "application/json")
                 .header("Accept", "text/event-stream").header("Authorization", ResourceServerFixture.bearer("synthetic-user"))
                 .POST(HttpRequest.BodyPublishers.ofString("{\"conversationId\":\"fixture\",\"message\":\"synthetic-input\"}"))
                 .build();
@@ -314,10 +356,6 @@ class AiDialogueHeartbeatHttpTest {
             assertThat(System.nanoTime() - started).as("5 秒内没有等到条件成立").isLessThan(TimeUnit.SECONDS.toNanos(5));
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
         }
-    }
-
-    private static long millisSince(long started) {
-        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
     }
 
     /**

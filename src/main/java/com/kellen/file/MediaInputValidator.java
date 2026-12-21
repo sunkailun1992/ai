@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -29,6 +30,7 @@ import java.util.concurrent.Flow;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
 /**
@@ -52,7 +54,7 @@ public class MediaInputValidator implements AutoCloseable {
     private static final int CONNECT_TIMEOUT_MILLIS = 5000; // 每次连接的超时上限。
     private static final int INSPECT_READ_TIMEOUT_MILLIS = 5000; // 探测类型（HEAD）与读文本附件的读超时上限。
     private static final int BINARY_READ_TIMEOUT_MILLIS = 15000; // 读二进制附件的读超时上限。
-    private static final int CHUNK_BYTES = 8192; // 正文分块读的块大小，每块之后看一次截止时间。
+    private static final int INITIAL_BUFFER_BYTES = 8192; // 读正文的缓冲区初始大小；每块多大由 JDK 定，等每一块之前都与截止时间比一次。
     private static final String VALIDATION_TIMEOUT_KEY = "ai.dialogue.media-validation-timeout"; // 合计时限的配置键，配错时点名。
 
     private final int maxMediaCount; // 单次请求允许的最大媒体数量，控制模型成本和请求体复杂度。
@@ -61,6 +63,7 @@ public class MediaInputValidator implements AutoCloseable {
     private final Set<String> allowedMimeTypes; // 媒体 MIME 白名单，支持 image/* 这类通配前缀。
     private final long validationTimeoutNanos; // 一次请求校验全部附件的合计时限。
     private final HttpClient httpClient; // 取附件的客户端：只用 HTTP/1.1，不自动跟随跳转，建连最多 5 秒；Spring 关闭上下文时随本组件关闭。
+    private volatile LongSupplier nanoTime = System::nanoTime; // 量截止时间的单调时钟（纳秒），测试可换（useClock）。
 
     /**
      * 从类型安全配置读取多模态安全限制。
@@ -100,6 +103,15 @@ public class MediaInputValidator implements AutoCloseable {
     }
 
     /**
+     * 测试用：换掉量截止时间的单调时钟。之后开始的校验按它算截止时间与剩余时间；JDK 等响应头、本类等一块正文仍按真实时间等算出的时长。
+     *
+     * @param clock 纳秒时钟，读数只增不减。
+     */
+    void useClock(LongSupplier clock) {
+        this.nanoTime = Objects.requireNonNull(clock, "clock");
+    }
+
+    /**
      * 校验远程媒体 URL 列表并转换为可直接交给 Spring AI 的资源对象。
      *
      * <p>媒体 URL 列表是可选的；一旦提交，数量、协议和 MIME 都必须满足白名单。全部附件合用一个截止时间（见类注释）。</p>
@@ -113,7 +125,7 @@ public class MediaInputValidator implements AutoCloseable {
             return List.of();
         }
         validateMediaCount(media.size()); // 数量超限直接拒绝，不做截断，避免静默丢弃调用方数据。
-        Deadline deadline = new Deadline(validationTimeoutNanos); // 一次请求一个截止时间，全部附件合用。
+        Deadline deadline = new Deadline(validationTimeoutNanos, nanoTime); // 一次请求一个截止时间，全部附件合用。
         return media.stream().map(input -> validateUrlItem(input, deadline)).toList(); // 逐项校验 URL 协议和 MIME 类型。
     }
 
@@ -404,15 +416,17 @@ public class MediaInputValidator implements AutoCloseable {
     }
 
     /**
-     * 一次请求校验附件的截止时间，用单调时钟计，不受系统时间调整影响。到点时按读超时（{@link SocketTimeoutException}）失败，
-     * 由调用处与原来的读超时一样转成“读不到附件”。
+     * 一次请求校验附件的截止时间，用单调时钟计（缺省 {@link System#nanoTime()}），不受系统时间调整影响。到点时按读超时
+     * （{@link SocketTimeoutException}）失败，由调用处与原来的读超时一样转成“读不到附件”。
      */
     private static final class Deadline {
 
-        private final long deadlineNanos; // 截止时刻（System.nanoTime 读数）。
+        private final LongSupplier clock; // 单调时钟（纳秒）。
+        private final long deadlineNanos; // 截止时刻（clock 的读数）。
 
-        Deadline(long budgetNanos) {
-            this.deadlineNanos = System.nanoTime() + budgetNanos;
+        Deadline(long budgetNanos, LongSupplier clock) {
+            this.clock = clock;
+            this.deadlineNanos = clock.getAsLong() + budgetNanos;
         }
 
         /**
@@ -423,7 +437,7 @@ public class MediaInputValidator implements AutoCloseable {
          * @throws SocketTimeoutException 已到截止时间。
          */
         int cap(int millis) throws SocketTimeoutException {
-            long remaining = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+            long remaining = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - clock.getAsLong());
             if (remaining < 1) {
                 throw expired();
             }
@@ -487,7 +501,7 @@ public class MediaInputValidator implements AutoCloseable {
          * @throws IOException 连接出错、等一块超时、已到截止时间，或等待时线程被中断。
          */
         byte[] readAtMost(int limit, int readTimeout, Deadline deadline) throws IOException {
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream(Math.min(limit, CHUNK_BYTES));
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream(Math.min(limit, INITIAL_BUFFER_BYTES));
             while (bytes.size() < limit) {
                 Object signal = next(readTimeout, deadline);
                 if (signal == COMPLETE) {
