@@ -100,7 +100,7 @@
 - [ ] 明文查看使用独立接口，并要求登录、专门权限、租户校验和审计。
 
 ## AI 专项
-- [ ] Agent 经 Nacos AI Registry 调用；AgentCard 或接口地址缺失时显式失败。
+- [ ] 经 `AiAgentClient` 在 Nacos 服务发现里调用 `ai-agent`；没有可用实例、熔断打开或超时时显式失败，不回落到本地模型。
 - [ ] Prompt 来自 ai_role_prompt，保留“不能替代医生诊断、治疗、用药或急救判断”的安全边界。
 - [ ] 多模态附件校验协议、数量、远程 Content-Type 和 MIME。
 - [ ] 对话记忆保留条数上限、时间窗口和用户归属校验。

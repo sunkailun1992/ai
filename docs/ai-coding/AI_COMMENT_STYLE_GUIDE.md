@@ -1,10 +1,10 @@
 # AI 注释规范
 
-本规范约束 AI 在 `ai` 项目中新增或修改注释的方式。项目是 Spring Boot 主业务服务，通过 Nacos AI Registry 委托 `ai-agent` 执行模型，注释必须服务于长期维护，不能留下机械的“AI 做了什么”痕迹。
+本规范约束 AI 在 `ai` 项目中新增或修改注释的方式。项目是 Spring Boot 主业务服务，经 Nacos 服务发现委托 `ai-agent` 执行模型，注释必须服务于长期维护，不能留下机械的“AI 做了什么”痕迹。
 
 ## 0. AI 执行流程
 
-- 修改注释前先识别文件类型和上下文，例如 Java/Spring Boot、Nacos AI Registry、YAML、Gradle、Shell、SQL、Markdown 或 properties。
+- 修改注释前先识别文件类型和上下文，例如 Java/Spring Boot、Nacos 配置、YAML、Gradle、Shell、SQL、Markdown 或 properties。
 - 优先阅读 `AGENTS.md`、`AI_CODING_GUIDE.md`、`AI_DIRECTORY_STRUCTURE_GUIDE.md`、`AI_ENGINEERING_GUARDRAILS.md`、`SECURITY_CODING_SPEC.md`。
 - 本规范未覆盖的文件类型，先查官方或主流规范，补充规范来源和项目落地规则后再改代码。
 - 不为了统一风格批量重排配置文件、密钥所在行或生产连接配置。
@@ -24,7 +24,7 @@
 - Controller、Service、Agent Adapter、Memory、Validator、Audit、配置类和异常处理类应使用类级 Javadoc 说明职责、边界和安全约束。
 - 公开方法、Bean 方法、外部模型调用入口、数据库写入入口和安全校验方法应使用方法级 Javadoc 说明契约、副作用、异常和降级策略。
 - 实现注释只写在关键逻辑块上方，说明为什么这样做、保护什么边界、不能绕过什么约束。
-- Agent 调用相关注释必须说明 AgentCard、接口地址和调用方责任，避免业务代码绕过 Nacos AI Registry。
+- Agent 调用相关注释必须说明服务发现、超时与熔断、令牌交换和调用方责任，避免业务代码绕过 `AiAgentClient` 直接调用 `ai-agent`。
 - 多模态 URL、Prompt、聊天记忆、审计日志和异常脱敏逻辑的注释要说明安全边界，不重复语法。
 
 ## 3. YAML、Gradle、Shell 和 Markdown 注释

@@ -7,8 +7,8 @@
 ## 1. 核心原则
 
 1. AI 生成内容默认不可信，必须经过风险匹配的 diff、编译、测试和安全检查；Review 可按需补充。
-2. 主 `ai` 服务不得重新引入本地模型执行，模型执行只能委托给 Nacos AI Registry 发现的 Agent。
-3. AgentCard 缺失或接口地址缺失时必须显式失败，不能静默回退本地模型。
+2. 主 `ai` 服务不得重新引入本地模型执行，模型执行只能经 `AiAgentClient` 委托给 Nacos 服务发现里的 `ai-agent`。
+3. 没有可用的 `ai-agent` 实例、熔断打开或超时时必须显式失败，不能静默回退本地模型。
 4. 对话记忆必须通过 `DbChatMemoryService`，并保留条数上限和时间窗口限制。
 5. 多模态附件 URL 默认不可信，必须做协议、数量、远程 Content-Type、MIME 和异常处理。
 6. 患者分析角色必须保留医疗安全边界，不能替代医生诊断、治疗、用药或急救判断。
@@ -30,7 +30,7 @@
 1. 需求边界明确，说明做什么和不做什么。
 2. 代码符合现有分层，不把 Agent 调用散落到多个 Controller。
 3. 主服务没有重新引入 Spring AI 模型执行依赖。
-4. Nacos AI Registry 配置和 AgentCard 读取路径清晰。
+4. 调用 `ai-agent` 的路径清晰：服务发现、超时与熔断、令牌交换。
 5. 多模态输入有协议、数量、远程 Content-Type 和 MIME 限制。
 6. MyBatis-Plus 实体字段、索引和种子数据与 Flyway 迁移及 `src/test/resources/schema.sql` 保持一致；表结构只由本服务 `src/main/resources/db/migration` 的 Flyway 迁移管理；已提交的迁移文件不修改，改结构只新增 `V<下一个>__<说明>.sql`；新库保持空库，由服务首次启动时的 Flyway 建表，不手工执行任何公共脚本。
 7. 异常响应不泄露内部堆栈、密钥或底层服务地址。
@@ -42,8 +42,8 @@
 
 | 场景 | 必查项 |
 | --- | --- |
-| AI 对话 | Prompt 是否来自 `ai_role_prompt`、是否通过 Agent Registry 调用 Agent、是否保留患者分析医疗安全边界 |
-| Agent Registry | Agent 名称、接口 URL、协议、流式开关、技能和租户是否与 Nacos AI 注册中心一致 |
+| AI 对话 | Prompt 是否来自 `ai_role_prompt`、是否经 `AiAgentClient` 调用 `ai-agent`、是否保留患者分析医疗安全边界 |
+| Agent 调用 | 服务发现里的服务名、超时与熔断设置、令牌交换的受众、流式协议和租户是否与 `ai-agent` 一致 |
 | 对话记忆 | 会话 ID、记忆条数和时间窗口、清空接口影响范围、记忆表与审计表区分 |
 | 多模态 | URL 协议、媒体数量、远程 Content-Type、MIME 类型、错误响应、SSRF 边界 |
 | 流式响应 | SSE 类型、异常路径、客户端断开后的服务端行为、完成后是否落库 |
@@ -65,7 +65,7 @@
 - <CI run 链接、headSha 与结论；只在一个平台验证过的结论写明平台>
 
 Agent 检查：
-- <Nacos AI Registry、AgentCard、接口 URL、协议和流式配置>
+- <ai-agent 服务发现、超时与熔断、令牌交换和流式配置>
 
 数据库检查：
 - <实体、Repository、DDL、测试库覆盖>

@@ -1,6 +1,6 @@
 # AI 目录管理规范
 
-本规范约束 AI 在 `ai` 主业务服务中新增、移动、拆分和命名目录的方式。当前服务是 Spring Boot 4 + Spring Cloud Alibaba + Nacos AI Registry + MyBatis-Plus 项目，不是模型执行服务。
+本规范约束 AI 在 `ai` 主业务服务中新增、移动、拆分和命名目录的方式。当前服务是 Spring Boot 4 + Spring Cloud Alibaba（Nacos 配置与服务发现）+ MyBatis-Plus 项目，不是模型执行服务。
 
 ## 核心依据
 
@@ -35,7 +35,7 @@ src/main/java/com/kellen
 
 | 包 | 职责 |
 | --- | --- |
-| `agent` | 按 Nacos AI Registry 调用 `ai-agent`（`AiAgentClient`、注册中心客户端、请求签名）与运行时模型选择。 |
+| `agent` | 调用 `ai-agent`（`AiAgentClient` 经 `FleetInternalHttp` 在服务发现里选实例，带令牌交换换来的访问令牌）与运行时模型选择。 |
 | `audit` | 对话审计 `ai_chat_message` 落库。 |
 | `auth` | 请求身份解析与租户上下文（`AiRequestIdentity`）。 |
 | `config` | `ai.*` 类型安全配置绑定。 |

@@ -11,11 +11,11 @@
 
 ## Agent 调用安全
 
-- 主 `ai` 服务只通过 Nacos AI Registry 读取 AgentCard 并调用 Agent 接口。
+- 主 `ai` 服务只经 `AiAgentClient` 调用 `ai-agent`：`FleetInternalHttp` 在 Nacos 服务发现里选实例，内部 HTTP 打开时走 mTLS 并核对对端身份。
 - 不允许绕过 Registry 保存本地 Agent baseUrl 兜底。
 - 不允许在主服务重新注入 Spring AI 模型客户端或厂商 SDK。
-- AgentCard 缺失、接口地址缺失或协议不匹配时应显式失败。
-- Agent 名称、接口地址和技能说明由 Nacos AI Registry 管理；模型 Key 和 Provider 由 `ai-agent` 配置管理。
+- 没有可用实例、对端身份不符、熔断打开或超时时应显式失败。
+- 调用哪个服务由服务发现决定（服务名 `ai-agent`），不配本地 `baseUrl`、不绕回网关；模型 Key 和 Provider 由 `ai-agent` 配置管理。
 - ai 调 ai-agent 经 utils 的内部 HTTP 客户端直连：在服务发现里选 ai-agent 的实例，内部 HTTP 打开时走 mTLS 并核对对端身份是 ai-agent；请求带 RFC 8693 令牌交换换来的 ai-agent 访问令牌（客户端注册 `github-ai-agent`，受众 `github-ai-agent`），流式分析另在 `Txn-Token` 头带本请求的事务令牌。用户与租户只取自已验证的访问令牌和 user 给出的业务上下文，不取自请求正文、租户头或客户端自报的值，也不与外部 MCP 客户端共用。令牌只放在请求头里，不进正文、日志或异常；没换到访问令牌，或 strict 下取不到事务令牌时，不调用 ai-agent。
 
 ## Prompt 和 AI 输出安全

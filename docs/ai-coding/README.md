@@ -57,7 +57,7 @@ docs/ai-coding/
 ## 必读结论
 
 - `ai` 是主业务编排服务，不直接执行模型。
-- 模型执行通过 Nacos AI Registry 发现 `ai-agent` 或后续独立 Agent 服务。
+- 模型执行经 `AiAgentClient` 在 Nacos 服务发现里调用 `ai-agent` 或后续独立 Agent 服务（2.1.0 起不再读 AgentCard）。
 - 主调用链必须保持 `AiDialogueController -> AiDialogueService -> AiAgentClient -> ai-agent`。
 - 角色 Prompt 通过 `AiRolePromptService` 和 `ai_role_prompt` 表维护。
 - AI 表设计按 `AI_CODING_GUIDE.md` 公共治理字段执行；`version` 只做乐观锁，业务版本使用 `prompt_version`、`template_version` 等明确列名。

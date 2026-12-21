@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-NACOS_ADDR="${NACOS_ADDR:-http://172.16.1.39:8848}"
-NACOS_NAMESPACE="${NACOS_NAMESPACE:-cfbf4c42-5ebb-4566-a095-30a568556a85}"
+# Nacos 地址只从环境变量取（例如 http://<NACOS_HOST>:8848），不带默认值：公开仓库不写内网地址。namespace 缺省个人的 github-dev。
+NACOS_ADDR="${NACOS_ADDR:-}"
+NACOS_NAMESPACE="${NACOS_NAMESPACE:-github-dev}"
 NACOS_USERNAME="${NACOS_USERNAME:-}"
 NACOS_PASSWORD="${NACOS_PASSWORD:-}"
 NACOS_CONTEXT_PATH="${NACOS_CONTEXT_PATH:-/nacos}"
+
+if [[ -z "${NACOS_ADDR}" ]]; then
+  printf 'NACOS_ADDR is required, for example NACOS_ADDR=http://<NACOS_HOST>:8848\n' >&2
+  exit 2
+fi
 
 redact() {
   sed -E 's#([A-Za-z0-9_.-]*(key|secret|password|token|appid|app-id|access-key-id|access-key-secret)[A-Za-z0-9_.-]*:[[:space:]]*).+#\1***REDACTED***#Ig'
@@ -116,31 +122,6 @@ check_config_content() {
     && printf '%s' "${content}" | grep -Eq '(^|[^0-9])(10\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|192\.168\.)[0-9]{1,3}\.[0-9]{1,3}([^0-9]|$)'; then
     printf '\nWARN: %s contains private IP. Move infrastructure addresses to reuse-configuration.yaml and reference custom.infra-* variables.\n' "${data_id}" >&2
   fi
-  case "${data_id}" in
-    ai.yaml)
-      if ! printf '%s' "${content}" | grep -Fq 'custom.infra-nacos-addr'; then
-        printf '\nWARN: ai.yaml should set ai.agent-registry.server-addr to ${custom.infra-nacos-addr}.\n' >&2
-      fi
-      ;;
-    ai-agent.yaml)
-      if ! printf '%s' "${content}" | grep -Fq 'custom.infra-nacos-addr'; then
-        printf '\nWARN: ai-agent.yaml should set ai.prompts.nacos.server-addr to ${custom.infra-nacos-addr}.\n' >&2
-      fi
-      ;;
-  esac
-}
-
-fetch_agent_v3() {
-  local agent_name="$1"
-  local token="$2"
-  local url
-  url="$(api_path "/v3/admin/ai/a2a?namespaceId=${NACOS_NAMESPACE}&agentName=${agent_name}")"
-  printf '\n===== AI Agent / %s =====\n' "${agent_name}"
-  if [[ -n "${token}" ]]; then
-    nacos_curl -H "Authorization: Bearer ${token}" "${url}" | redact | sed -n '1,220p'
-  else
-    nacos_curl "${url}" | redact | sed -n '1,220p'
-  fi
 }
 
 version="$(detect_version)"
@@ -154,20 +135,13 @@ fi
 printf 'Detected Nacos version: %s\n' "${version}"
 token="$(login_token "${major}")"
 
+# ai.yaml、ai-agent.yaml 已退役（并入各自的 *-spring.yaml）；ai 自 2.1.0 起经服务发现直连 ai-agent，不再读 AgentCard。
 if [[ "${major}" -ge 3 ]]; then
-  fetch_config_v3 "DEFAULT_GROUP" "ai.yaml" "${token}"
   fetch_config_v3 "DEFAULT_GROUP" "ai-spring.yaml" "${token}"
-  fetch_config_v3 "DEFAULT_GROUP" "ai-agent.yaml" "${token}"
   fetch_config_v3 "DEFAULT_GROUP" "ai-agent-spring.yaml" "${token}"
   fetch_config_v3 "DEFAULT_GROUP" "reuse-configuration.yaml" "${token}"
-
-  fetch_agent_v3 "patient-analysis-agent" "${token}"
-  fetch_agent_v3 "questionnaire-agent" "${token}"
 else
-  fetch_config_v1 "DEFAULT_GROUP" "ai.yaml" "${token}"
   fetch_config_v1 "DEFAULT_GROUP" "ai-spring.yaml" "${token}"
-  fetch_config_v1 "DEFAULT_GROUP" "ai-agent.yaml" "${token}"
   fetch_config_v1 "DEFAULT_GROUP" "ai-agent-spring.yaml" "${token}"
   fetch_config_v1 "DEFAULT_GROUP" "reuse-configuration.yaml" "${token}"
-  printf '\nNacos AI Registry requires Nacos 3.x. Detected %s, skip AgentCard check.\n' "${version}"
 fi
