@@ -12,7 +12,7 @@
 ## Agent 调用安全
 
 - 主 `ai` 服务只经 `AiAgentClient` 调用 `ai-agent`：`FleetInternalHttp` 在 Nacos 服务发现里选实例，内部 HTTP 打开时走 mTLS 并核对对端身份。
-- 不允许绕过 Registry 保存本地 Agent baseUrl 兜底。
+- 不允许绕过服务发现、保存本地 Agent baseUrl 兜底。
 - 不允许在主服务重新注入 Spring AI 模型客户端或厂商 SDK。
 - 没有可用实例、对端身份不符、熔断打开或超时时应显式失败。
 - 调用哪个服务由服务发现决定（服务名 `ai-agent`），不配本地 `baseUrl`、不绕回网关；模型 Key 和 Provider 由 `ai-agent` 配置管理。

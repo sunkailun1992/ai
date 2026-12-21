@@ -82,7 +82,7 @@ AiDialogueController
 NACOS_ADDR=http://<NACOS_HOST>:8848 NACOS_USERNAME=<只读账号> NACOS_PASSWORD=<口令> bash scripts/check-nacos-ai-config.sh
 ```
 
-脚本会先探测 Nacos 版本，再按版本读取 `ai-spring.yaml`、`ai-agent-spring.yaml` 与 `reuse-configuration.yaml`：口令类字段打印前遮掉，`reuse-configuration.yaml` 以外出现私网地址时提示。`NACOS_ADDR` 必填、不带默认值，namespace 缺省 `github-dev`；2.1.0 起 ai 不读 AgentCard，脚本也不再读。
+脚本会先探测 Nacos 版本，再按版本读取 `ai-spring.yaml`、`ai-agent-spring.yaml` 与 `reuse-configuration.yaml`：口令类字段按单行“键: 值”遮掉（多行值和 URL 里内嵌的口令遮不到；3.x 接口返回单行 JSON，从第一个口令类键起整行遮掉），输出只在本机终端看、不外传；`reuse-configuration.yaml` 以外出现私网地址时提示。`NACOS_ADDR` 必填、不带默认值，namespace 缺省 `github-dev`；2.1.0 起 ai 不读 AgentCard，脚本也不再读。
 
 不要把主服务入口 `/api/ai/chat` 配成 Agent 执行接口。
 
