@@ -2,6 +2,7 @@ package com.kellen.conversation;
 
 import com.kellen.agent.AiAgentExecutionException;
 import com.kellen.auth.AiRequestIdentityResolver;
+import com.kellen.http.sse.SseHeartbeat;
 import com.kellen.memory.ChatMemoryMessageDto;
 import com.kellen.rag.RagRetrievalClient;
 import com.kellen.security.txn.TxnTokenDeniedException;
@@ -53,16 +54,20 @@ public class AiDialogueController {
     /**
      * SSE 流式对话，支持纯文本和远程媒体 URL。
      *
+     * <p>带心跳（服务间熔断设计稿“流式对话”）：准备工作（校验附件、取知识库）在接口线程上订阅时做完，才发第一行只有注释的
+     * {@code :keep-alive}，之后每 15 秒一行，正文与出错提示照常夹在中间；不换线程，因为换令牌要用这个线程上的登录用户。心跳排在
+     * {@code onErrorResume} 后面：出错时先发出错提示再结束，心跳一起停。客户端按 SSE 标准忽略注释。</p>
+     *
      * @param request 用户文本、可选会话 ID、角色、本轮补充要求和远程附件 URL；身份取资源服务器已验证的登录用户。
-     * @return 模型逐段输出的文本流。
+     * @return 模型逐段输出的文本流，夹着心跳。
      */
     @PostMapping(value = "/chat", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<String>> chat(@RequestBody AiChatRequest request) {
         try {
             var identity = identities.current();
-            return dialogueService.stream(request, identity)
+            return SseHeartbeat.keepAlive(dialogueService.stream(request, identity)
                     .map(text -> ServerSentEvent.builder(text).build())
-                    .onErrorResume(error -> Flux.just(streamError(error)));
+                    .onErrorResume(error -> Flux.just(streamError(error))));
         } catch (IllegalArgumentException exception) {
             return Flux.just(streamError(exception));
         }

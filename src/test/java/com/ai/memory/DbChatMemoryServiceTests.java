@@ -9,6 +9,7 @@ import com.kellen.memory.DbChatMemoryService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -86,6 +87,7 @@ class DbChatMemoryServiceTests {
     private static AiProperties testProperties(int maxMessages, int windowDays) {
         return new AiProperties(
                 new AiProperties.DialogueProperties("patient-analysis", "测试提示词", 4, 20971520, List.of("http", "https"),
-                        List.of("image/*", "text/plain"), new AiProperties.MemoryProperties(maxMessages, windowDays)));
+                        List.of("image/*", "text/plain"), Duration.ofSeconds(45),
+                        new AiProperties.MemoryProperties(maxMessages, windowDays)));
     }
 }

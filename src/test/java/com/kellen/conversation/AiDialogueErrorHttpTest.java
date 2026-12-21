@@ -7,7 +7,6 @@ import com.kellen.agent.AiAgentClient;
 import com.kellen.agent.AiModelSelectionService;
 import com.kellen.audit.ChatAuditService;
 import com.kellen.auth.AiRequestIdentityResolver;
-import com.kellen.config.AiAgentClientProperties;
 import com.kellen.file.MediaInputValidator;
 import com.kellen.memory.DbChatMemoryService;
 import com.kellen.memory.PatientMemoryService;
@@ -158,8 +157,7 @@ class AiDialogueErrorHttpTest {
         }
         @Bean ChatAuditService audit() { return mock(ChatAuditService.class); }
         @Bean AiAgentClient client(Upstream upstream) {
-            return new AiAgentClient(new AiAgentClientProperties(Duration.ofSeconds(5), "qwen"),
-                    mock(AiModelSelectionService.class), AgentTokenFixture.fixedToken("fixture-agent-token"),
+            return new AiAgentClient(mock(AiModelSelectionService.class), AgentTokenFixture.fixedToken("fixture-agent-token"),
                     com.ai.support.AgentInstances.of("ai-agent", "http://127.0.0.1:1").with("ai-agent", () -> upstream.url)
                             .internalHttp(null), com.ai.support.UserContextTestModes.of("off"));
         }

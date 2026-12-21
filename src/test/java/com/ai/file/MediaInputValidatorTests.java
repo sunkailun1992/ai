@@ -5,13 +5,22 @@ import com.kellen.config.AiProperties;
 import com.kellen.file.MediaInput;
 import com.kellen.file.MediaInputValidator;
 import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -22,10 +31,20 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  *
  * <p>覆盖安全规范要求的多模态入参场景：数量超限、非法协议、非法 MIME、
  * 远程 Content-Type 校验，以及合法 URL 的正常转换。</p>
+ *
+ * <p>一次请求的附件校验合计有时限（{@code ai.dialogue.media-validation-timeout}，服务间熔断设计稿“流式对话”）：用例把时限调成几百毫秒到 2 秒，
+ * 附件由本机服务一个字节一个字节地慢慢吐（每 20 毫秒一个字节），或吐一个字节后卡住，时间只作上限断言。</p>
+ *
+ * <p>每个用例先 HEAD 再 GET 同一个本机服务，桩的响应都带 {@code Connection: close}，不依赖连接复用；校验器带自己的 HttpClient，用完关闭。</p>
  */
 class MediaInputValidatorTests {
 
     private final MediaInputValidator validator = new MediaInputValidator(testProperties(2)); // 上限设小，便于触发数量限制。
+
+    @AfterEach
+    void closeValidator() {
+        validator.close();
+    }
 
     /**
      * 验证空媒体列表按纯文本对话处理。
@@ -137,15 +156,102 @@ class MediaInputValidatorTests {
     }
 
     /**
+     * 两个附件合用一个截止时间：时限 500 毫秒，两个附件各要 400 毫秒才吐完，第二个吐到一半就到点，整次校验在 1 秒内失败。
+     */
+    @Test
+    void allAttachmentsShareOneDeadline() throws IOException {
+        try (MediaInputValidator deadline = new MediaInputValidator(testProperties(2, Duration.ofMillis(500)));
+             DripServer server = DripServer.start(Duration.ZERO)) {
+            List<MediaInput> media = List.of(new MediaInput(server.url("/a.png"), "image/png"),
+                    new MediaInput(server.url("/b.png"), "image/png"));
+
+            long started = System.nanoTime();
+            assertThatThrownBy(() -> deadline.validateUrlMedia(media)).isInstanceOf(IllegalArgumentException.class);
+            assertThat(millisSince(started)).isLessThan(1000);
+        }
+    }
+
+    /**
+     * 截止时间按一次请求算，不跨请求：同一个校验器连着校验三次，每次一个要 400 毫秒的附件，时限 1 秒，三次都通过
+     * （三次合计超过 1 秒，截止时间若跨请求，第三次就会失败）。
+     */
+    @Test
+    void eachRequestHasItsOwnDeadline() throws IOException {
+        try (MediaInputValidator deadline = new MediaInputValidator(testProperties(2, Duration.ofSeconds(1)));
+             DripServer server = DripServer.start(Duration.ZERO)) {
+            for (String path : List.of("/a.png", "/b.png", "/c.png")) {
+                List<MediaInputValidator.ValidatedMedia> validated =
+                        deadline.validateUrlMedia(List.of(new MediaInput(server.url(path), "image/png")));
+                assertThat(validated).singleElement().satisfies(item -> assertThat(item.sizeBytes()).isEqualTo(DripServer.BYTES));
+            }
+        }
+    }
+
+    /**
+     * 不回响应头的附件：每次连接与读的超时取原来的值与剩余时间中较小的，时限 300 毫秒就在 1 秒内失败，不等原来 15 秒的读超时。
+     */
+    @Test
+    void aStuckAttachmentStopsAtTheDeadline() throws IOException {
+        try (MediaInputValidator deadline = new MediaInputValidator(testProperties(2, Duration.ofMillis(300)));
+             DripServer server = DripServer.start(Duration.ofSeconds(30))) {
+            long started = System.nanoTime();
+            assertThatThrownBy(() -> deadline.validateUrlMedia(List.of(new MediaInput(server.url("/a.png"), "image/png"))))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThat(millisSince(started)).isLessThan(1000);
+        }
+    }
+
+    /**
+     * 正文吐到一半卡住：时限 2 秒，响应头立刻回来，1.2 秒时吐一个字节后不再吐。正在等的那一块也只等到截止时间（约 2 秒）就失败；
+     * 一条连接的读超时若在连上时就定死（HttpURLConnection 连上后改读超时不生效），要等到 1.2 秒再加连上时剩下的约 2 秒，约 3.2 秒。
+     */
+    @Test
+    void aReadInProgressStopsAtTheDeadline() throws IOException {
+        try (MediaInputValidator deadline = new MediaInputValidator(testProperties(2, Duration.ofSeconds(2)));
+             DripServer server = DripServer.stallingAfterOneByte(Duration.ofMillis(1200))) {
+            long started = System.nanoTime();
+            assertThatThrownBy(() -> deadline.validateUrlMedia(List.of(new MediaInput(server.url("/a.png"), "image/png"))))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThat(millisSince(started)).isLessThan(2600);
+        }
+    }
+
+    /**
+     * 时限必须是正数：配成 0 时启动就失败，并点出配置键。
+     */
+    @Test
+    void theDeadlineMustBePositive() {
+        assertThatThrownBy(() -> new MediaInputValidator(testProperties(2, Duration.ZERO)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("ai.dialogue.media-validation-timeout");
+    }
+
+    /**
      * 构造只关心多模态限制的测试配置。
      *
      * @param maxMediaCount 媒体数量上限。
      * @return 其余字段取默认值的配置对象。
      */
     private static AiProperties testProperties(int maxMediaCount) {
+        return testProperties(maxMediaCount, Duration.ofSeconds(45));
+    }
+
+    /**
+     * 构造只关心多模态限制与附件校验合计时限的测试配置。
+     *
+     * @param maxMediaCount          媒体数量上限。
+     * @param mediaValidationTimeout 一次请求的附件校验合计时限。
+     * @return 其余字段取默认值的配置对象。
+     */
+    private static AiProperties testProperties(int maxMediaCount, Duration mediaValidationTimeout) {
         return new AiProperties(
                 new AiProperties.DialogueProperties("patient-analysis", "测试提示词", maxMediaCount, 20971520, List.of("http", "https"),
-                        List.of("image/*", "text/plain", "application/json"), new AiProperties.MemoryProperties(20, 7)));
+                        List.of("image/*", "text/plain", "application/json"), mediaValidationTimeout,
+                        new AiProperties.MemoryProperties(20, 7)));
+    }
+
+    private static long millisSince(long started) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
     }
 
     /**
@@ -159,6 +265,7 @@ class MediaInputValidatorTests {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             exchange.getResponseHeaders().add("Content-Type", contentType);
+            exchange.getResponseHeaders().add("Connection", "close");
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             if ("HEAD".equalsIgnoreCase(exchange.getRequestMethod())) {
                 exchange.sendResponseHeaders(200, -1);
@@ -184,11 +291,13 @@ class MediaInputValidatorTests {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/redirect", exchange -> {
             exchange.getResponseHeaders().add("Location", "/a.png");
+            exchange.getResponseHeaders().add("Connection", "close");
             exchange.sendResponseHeaders(302, -1);
             exchange.close();
         });
         server.createContext("/a.png", exchange -> {
             exchange.getResponseHeaders().add("Content-Type", contentType);
+            exchange.getResponseHeaders().add("Connection", "close");
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             if ("HEAD".equalsIgnoreCase(exchange.getRequestMethod())) {
                 exchange.sendResponseHeaders(200, -1);
@@ -201,5 +310,75 @@ class MediaInputValidatorTests {
         });
         server.start();
         return server;
+    }
+
+    /**
+     * 慢慢吐正文的本机服务：HEAD 立刻回 {@code image/png}；GET 先等 {@code headerDelay}（期间不回响应头），再每隔 {@code byteGap}
+     * 吐一个字节，共声明 {@value #BYTES} 个。{@link #start} 每 20 毫秒一个、约 400 毫秒吐完；{@link #stallingAfterOneByte} 吐一个就卡住，
+     * 直到关闭。每个响应都带 {@code Connection: close}，不复用连接。关闭时放开卡住的请求、停掉服务。
+     */
+    private static final class DripServer implements AutoCloseable {
+
+        static final int BYTES = 20;
+
+        private static final Duration DRIP_GAP = Duration.ofMillis(20);
+
+        private final HttpServer server;
+
+        private final ExecutorService threads = Executors.newCachedThreadPool();
+
+        private final CountDownLatch closed = new CountDownLatch(1);
+
+        private DripServer(Duration headerDelay, Duration byteGap, int bytesBeforeStall) throws IOException {
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.setExecutor(threads);
+            server.createContext("/", exchange -> {
+                exchange.getResponseHeaders().add("Content-Type", "image/png");
+                exchange.getResponseHeaders().add("Connection", "close");
+                if ("HEAD".equalsIgnoreCase(exchange.getRequestMethod())) {
+                    exchange.sendResponseHeaders(200, -1);
+                    exchange.close();
+                    return;
+                }
+                try {
+                    if (closed.await(headerDelay.toMillis(), TimeUnit.MILLISECONDS)) {
+                        return;
+                    }
+                    exchange.sendResponseHeaders(200, BYTES);
+                    OutputStream body = exchange.getResponseBody();
+                    for (int i = 0; i < bytesBeforeStall && !closed.await(byteGap.toMillis(), TimeUnit.MILLISECONDS); i++) {
+                        body.write('x');
+                        body.flush();
+                    }
+                    if (bytesBeforeStall < BYTES) {
+                        closed.await(30, TimeUnit.SECONDS);
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    exchange.close();
+                }
+            });
+            server.start();
+        }
+
+        static DripServer start(Duration headerDelay) throws IOException {
+            return new DripServer(headerDelay, DRIP_GAP, BYTES);
+        }
+
+        static DripServer stallingAfterOneByte(Duration firstByteDelay) throws IOException {
+            return new DripServer(Duration.ZERO, firstByteDelay, 1);
+        }
+
+        String url(String path) {
+            return "http://127.0.0.1:" + server.getAddress().getPort() + path;
+        }
+
+        @Override
+        public void close() {
+            closed.countDown();
+            server.stop(0);
+            threads.shutdownNow();
+        }
     }
 }

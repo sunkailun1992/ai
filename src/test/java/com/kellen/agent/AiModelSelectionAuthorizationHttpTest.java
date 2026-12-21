@@ -179,7 +179,7 @@ class AiModelSelectionAuthorizationHttpTest {
             return factory.getObject();
         }
         @Bean AiModelSelectionRepository repository(SqlSessionFactory factory) { return new SqlSessionTemplate(factory).getMapper(AiModelSelectionRepository.class); }
-        @Bean AiAgentClientProperties properties() { return new AiAgentClientProperties(Duration.ofSeconds(5), "google"); }
+        @Bean AiAgentClientProperties properties() { return new AiAgentClientProperties("google"); }
         @Bean AiAgentClient agent() {
             var client = mock(AiAgentClient.class);
             when(client.model(any())).thenReturn(new AiAgentClient.AgentModelResult("google", "fixture-model", List.of("google", "deepseek", "qwen")));

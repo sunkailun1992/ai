@@ -2,9 +2,9 @@
 
 `ai` 是 AI 患者分析助手的主业务服务，基于 Java 21、Spring Boot、Spring Cloud Alibaba、Nacos 3.x、MyBatis-Plus 和 Gradle Wrapper 构建。
 
-个人公共包固定为 `com:utils:2.3.0`，跨服务契约固定为 `com:rpc-api:2.0.0`。个人与公司共用私有 Maven 地址，utils 分别使用 `com` 与 `com.kellen` group 隔离；Java 包名保持 `com.kellen.*`。
+个人公共包固定为 `com:utils:2.5.1`，跨服务契约固定为 `com:rpc-api:2.0.0`。个人与公司共用私有 Maven 地址，utils 分别使用 `com` 与 `com.kellen` group 隔离；Java 包名保持 `com.kellen.*`。
 
-本服务只负责登录身份编排、文件 token、聊天记忆和调用审计。真实模型执行已经拆到 `ai-agent`，主服务通过 Nacos AI Registry 读取 AgentCard 后调用 Agent 接口，不再保留 Spring AI 模型客户端、本地 Qdrant RAG 执行链、本地 Provider 切换或本地模型兜底。`qdrant.yaml` 仍作为备用向量数据库连接配置由 profile 导入，便于后续显式开启向量库操作。
+本服务只负责登录身份编排、文件 token、聊天记忆和调用审计。真实模型执行已经拆到 `ai-agent`，主服务经 Nacos 服务发现直连 Agent 接口，不再保留 Spring AI 模型客户端、本地 Qdrant RAG 执行链、本地 Provider 切换或本地模型兜底；知识检索经 `rag` 服务的 RPC 完成。
 
 代码分支只保留 `main`（正式主干）与短功能分支。分支不自动改变运行 profile；完整功能进入远端 main 并核对后，按本任务授权清理本地与远程功能分支，保护未合、其他 worktree 占用及长期分支。细则见 [分支管理规范](docs/ai-coding/BRANCHING_SPEC.md)。
 
@@ -17,7 +17,7 @@
 ## 核心能力
 
 - 统一 AI 入口：`POST /api/ai/chat` 要求已验证 User 身份的 SSE 对话入口。
-- Agent 委托：通过 Nacos AI Registry 查找 `patient-analysis-agent` 的接口地址。
+- Agent 委托：经 utils 的内部 HTTP 客户端在 Nacos 服务发现里选 `ai-agent` 的实例，调用患者分析接口。
 - 患者分析助手：角色 Prompt 存在 `ai_role_prompt`，主服务解析后传给 `ai-agent` 执行。
 - 数据库记忆：`ai_chat_memory` 只保存普通对话 user / assistant 文本上下文。
 - 调用审计：`ai_chat_message` 保存请求、响应、Agent、媒体摘要和错误摘要。
@@ -29,7 +29,7 @@
 - Spring Boot 4
 - Spring Web / WebFlux
 - Spring Cloud Alibaba Nacos
-- Nacos AI Registry SDK
+- Nacos 3.x 客户端（服务发现与配置中心）
 - MyBatis-Plus
 - PostgreSQL 18
 - Gradle Wrapper
@@ -42,7 +42,6 @@
 ```text
 AiDialogueController
   -> AiDialogueService
-    -> NacosAiAgentRegistryClient
     -> AiAgentClient
     -> AiRolePromptService
     -> DbChatMemoryService
@@ -54,44 +53,15 @@ AiDialogueController
 
 - `AiDialogueController`：HTTP 入参、路径映射和 SSE 返回。
 - `AiDialogueService`：角色 Prompt、记忆裁剪、Agent 调用和审计。
-- `NacosAiAgentRegistryClient`：使用 Nacos 3.x 官方 AI SDK 读取 AgentCard。
-- `AiAgentClient`：只按 AgentCard 接口地址调用 `ai-agent`，不保存本地 baseUrl 兜底。
+- `AiAgentClient`：经 utils 的 `FleetInternalHttp` 按服务发现调用 `ai-agent`（熔断、超时与对端身份核对都在里面），不保存本地 baseUrl 兜底。
 - `DbChatMemoryService`：保存主服务可控的普通对话记忆，不实现 Spring AI ChatMemory。
 - `MediaInputValidator`：校验附件 URL 数量、协议、Content-Type 和 MIME。
 
 ## Nacos 配置
 
-本地 `application.yml` 只负责连接 Nacos，并导入必要配置：
+本地 `application.yml` 只负责选 profile；各 profile（`application-dev.yml` 等）连接 Nacos 并导入本服务需要的 Data ID，清单见 [AI 编码指南](docs/ai-coding/AI_CODING_GUIDE.md)“必要配置”。基础设施地址统一由 `reuse-configuration.yaml` 维护，业务配置不写裸 IP；模板、私有渲染与发布见 utils 的 `ops/github-dev/README.md`。
 
-- `logging.yml`
-- `reuse-configuration.yaml`
-- `ai.yaml`
-- `ai-spring.yaml`（位于全局 Nacos 配置 group `DEFAULT_GROUP`，服务框架/环境配置）
-- `mybatis-plus.yaml`
-
-`reuse-configuration.yaml` 统一维护基础设施地址，`ai.yaml` 不直接写裸 IP：
-
-```yaml
-custom:
-  infra-host: ${INFRA_HOST:172.16.1.39}
-  infra-nacos-addr: ${custom.infra-host}:8848
-```
-
-`ai.yaml` 至少需要配置 Agent Registry，并引用公共地址变量：
-
-```yaml
-ai:
-  agent-client:
-    timeout: 8s
-  agent-registry:
-    enabled: true
-    server-addr: ${custom.infra-nacos-addr}
-    namespace: ${custom.namespace}
-    context-path: /nacos
-    username: ${NACOS_USERNAME:}
-    password: ${NACOS_PASSWORD:}
-    patient-analysis-agent-name: patient-analysis-agent
-```
+`ai-spring.yaml`（位于全局 Nacos 配置 group `DEFAULT_GROUP`）放本服务的框架与环境配置。`ai.dialogue.*` 等业务键都有代码缺省值，要改时才写进去，改后重启生效。2.1.0 起 ai 经服务发现直连 ai-agent（utils 的内部 HTTP 客户端 `FleetInternalHttp`），不读 Nacos AI Registry 的 AgentCard，也不配 `ai.agent-registry.*`；Agent 不可用时对话按失败返回，不会绕回本地模型执行。
 
 不再配置这些主服务本地能力：
 
@@ -101,31 +71,18 @@ ai:
 - `ai.google.*`
 - `ai.qwen.*`
 - `ai.agent-client.base-url`
+- `ai.agent-registry.*`（2.1.0 删除）
+- `ai.agent-client.timeout`（2.1.6 删除：等 ai-agent 的时限统一由 utils 的 `fleet.http.internal.*` 给，见下文 2.1.6 一节）
 
 主服务不直连 Qdrant，`qdrant.yaml` 已退役删除；知识检索通过 `rag` 服务的 RPC 完成，新增向量库操作必须有明确业务入口和开关。
 
-如果 Nacos AI Registry 没有发布对应 AgentCard，主服务应显式失败，不允许静默绕回本地模型执行。
-
-检查 Nacos 配置和 AgentCard：
+检查 Nacos 配置：
 
 ```bash
 NACOS_USERNAME=nacos NACOS_PASSWORD=nacos bash scripts/check-nacos-ai-config.sh
 ```
 
-脚本会先探测 Nacos 版本，再按版本读取配置并尝试核对 AgentCard；旧版本只检查配置中心，并提示不支持 AI Registry。运行时代码使用 Nacos 官方 `AiService` SDK 读取 AgentCard。
-
-## Nacos AI Registry
-
-当前只发现患者分析 Agent：
-
-- `patient-analysis-agent`
-  - URL：`http://<AI_AGENT_HOST>:7310/api/agents/patient-analysis/stream`
-  - 协议：`HTTP+JSON`
-  - 流式传输：开启
-  - 技能建议：`patient-analysis`、`report-analysis`
-`<AI_AGENT_HOST>` 必须从主 `ai` 服务运行环境可达。Docker 同网络可以使用
-`ai-agent` 主机名；本地 Mac 联调时通常使用 `127.0.0.1` 或本机局域网 IP。
-不要把仅浏览器或 Nacos 控制台能访问的地址当成服务间调用地址。
+脚本会先探测 Nacos 版本，再按版本读取配置。脚本里核对 `ai.agent-registry` 与 AgentCard 的两步还是 2.1.0 之前的写法，会多报提示，待改。
 
 不要把主服务入口 `/api/ai/chat` 配成 Agent 执行接口。
 
@@ -311,3 +268,14 @@ provider/platform/endpoint/bucket/region 创建后固定；KEEP 必须省略两�
 - Flyway `V9__retire_minio_storage_configuration.sql` 只改数据，整个在一个事务里：历史空平台映射指向 MinIO 配置、又没有平台为空的文件时，映射改成当前默认平台（设置行 `version` 加 1）；然后按控制台删除的同样条件（不是默认平台或历史映射、没有文件引用、没有进行中或待清理的探针）软删除 MinIO 配置。还有删不掉的 MinIO 配置时报 `MINIO_CONFIG_REMAINS`，整个迁移回滚、服务不启动。这时先换回 2.1.4（V9 没有生效，数据不用还原），处理好拦住它的原因再升 2.1.5：它还是默认平台，就在控制台换默认平台；它有探针在跑，就等探针结束。有文件登记在它名下、有平台为空的文件靠它的映射读取、或它的探针清理没有成功，这三种控制台处理不了，要先在库里处理好对应的记录。
 - `AGENTS.md` 要求默认与历史空平台映射保持稳定、被引用的配置不许删。V9 是一次性例外：只在映射指向的 MinIO 服务端已经不在、且没有平台为空的文件时才改映射；规则本身不变。
 - 回滚：停 ai，换回 2.1.4（utils 2.3.0）。V9 的数据改动不影响旧版本启动；要连数据一起还原，在一个事务里把那条 MinIO 配置的 `is_deleted` 改回 `false`、设置行的 `legacy_null_platform` 改回原平台，并删掉 `flyway_schema_history` 里 V9 这一条（不删的话以后重新升级时 V9 不会再跑）。
+
+## 2.1.6 服务间熔断限流：对话心跳、附件总时限、查模型计入熔断
+
+- 依赖 utils 2.5.1（fleet-resilience 1.0.0、fleet-observability 0.1.6）：调 ai-agent 走的内部 HTTP 客户端加了熔断，等响应头最多 8 秒（超时计为失败），之后正文两段数据之间最多 45 秒（超时以失败结束对话，不计入熔断）；熔断打开时请求不发出，对话直接返回“[模型调用失败]”。档位在 Nacos `traffic-governance.yaml` 的 `fleet.resilience.mode`，模板是 observe（只记日志和指标，不拒绝）。
+- 对话心跳：`POST /api/ai/chat` 做完准备工作（校验附件、取知识库，仍在接口线程上，因为换令牌要用这个线程上的登录用户）就发第一行 SSE 注释 `:keep-alive`，之后每 15 秒一行（utils `SseHeartbeat`），模型想得久时网关与客户端也看得到连接还活着。注释行不是 `data`，按 SSE 规范客户端会跳过；ai 读 ai-agent 的流时同样跳过它的心跳行。
+- 附件校验一次请求合计最多 45 秒（`ai.dialogue.media-validation-timeout`）：每次连接、等响应头、等一块正文的超时取原来的值（连接 5 秒；探测类型与读文本 5 秒，读二进制 15 秒）与剩余时间中较小的，到点按“读不到附件”失败。取附件改用 JDK 的 HttpClient：原来的 HttpURLConnection 连上之后改读超时不生效，从别的线程断开也要等读超时到点才返回（实测），正在等的一块会越过截止时间最多一个读超时，网关等对话响应头的 60 秒可能先到。
+- 对话流偶发截断（随 utils 2.5.1 修好）：utils 2.5.0 下，心跳第一行由线程池提交响应，同一时刻接口线程上 Spring Security 还在补写安全头、观测过滤器还在读响应头，Tomcat 的响应头不加锁，偶尔报空指针、截断响应（本机全量构建 256 例中出过 1 次）。2.5.1 改成安全头在请求开头写、观测过滤器在异步开始以后不在接口线程上读响应头，ai 代码不用改。
+- 查模型（`GET /api/agents/model`）不再另包 `ai.agent-client.timeout`（已删除），只靠上面两段超时，超时计入熔断；外面另包限时的话，熔断只看到调用方取消，不会计成失败。
+- 数据库连接池借连接最多等 1 秒（原 3 秒），比调用方的时限短，提供方先放弃。
+- 上线：要与带心跳的 ai-agent 一起升级，先升 ai-agent 再升 ai；新 ai 配旧 ai-agent 时，ai-agent 8 秒内没发出第一段数据的对话会被切断。不单独重启 ai，统一在 Mac Studio 上停、升级、重启；全部服务升到 utils 2.5.0 后再把 `fleet.resilience.mode` 从 observe 改成 enforce。
+- 回滚：先把 `fleet.resilience.mode` 改回 observe 或 off（不用重启），再换回 2.1.5（utils 2.4.0）。2.1.5 读 `ai.agent-client.timeout`，没配时是 8 秒；本次没有迁移，数据不用动。

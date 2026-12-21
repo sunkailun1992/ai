@@ -37,16 +37,7 @@
 - `dubbo.yaml`
 - `local-canary.yaml`（仅 dev profile）
 
-`ai-spring.yaml`（原 `ai.yaml` 已合并进来）必须配置：
-
-- `ai.agent-client.timeout`
-- `ai.agent-registry.enabled`
-- `ai.agent-registry.server-addr`，必须引用 `reuse-configuration.yaml` 的 `${custom.infra-nacos-addr}`，不得写裸 IP。
-- `ai.agent-registry.namespace`，必须引用 `${custom.namespace}` 或环境变量。
-- `ai.agent-registry.context-path`
-- `ai.agent-registry.patient-analysis-agent-name`
-- `ai.dialogue.*`
-- `ai.wechat.*`
+`ai-spring.yaml`（原 `ai.yaml` 已合并进来）放本服务的框架与环境配置。`ai.dialogue.*` 都有代码缺省值，要改时才写进去，改后重启生效；键与缺省值见 [环境配置规范](ENVIRONMENT_CONFIG_SPEC.md)。
 
 不再配置：
 
@@ -56,6 +47,9 @@
 - `ai.google.*`
 - `ai.qwen.*`
 - `system_parameter.ai_provider`
+- `ai.agent-registry.*`（2.1.0 起经服务发现直连 ai-agent）
+- `ai.wechat.*`（微信入口已退役）
+- `ai.agent-client.timeout`（2.1.6 起等 ai-agent 的时限由 utils 的 `fleet.http.internal.*` 统一给）
 
 主服务不导入 Qdrant 连接配置（`qdrant.yaml` 已退役删除）；不允许主服务默认注入 Spring AI VectorStore 或绕过 Agent 体系执行本地 RAG。
 

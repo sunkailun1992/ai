@@ -7,6 +7,7 @@ import com.kellen.prompt.AiRolePromptRepository;
 import com.kellen.prompt.AiRolePromptService;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 
@@ -103,7 +104,7 @@ class AiRolePromptServiceTests {
     private static AiProperties testProperties() {
         return new AiProperties(
                 new AiProperties.DialogueProperties("patient-analysis", "兜底患者分析提示词", 4, 20971520, List.of("http", "https"),
-                        List.of("image/*", "text/plain"), new AiProperties.MemoryProperties(20, 7)));
+                        List.of("image/*", "text/plain"), Duration.ofSeconds(45), new AiProperties.MemoryProperties(20, 7)));
     }
 
     /**
