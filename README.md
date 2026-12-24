@@ -271,13 +271,13 @@ provider/platform/endpoint/bucket/region 创建后固定；KEEP 必须省略两�
 
 ## 2.1.6 服务间熔断限流：对话心跳、附件总时限、查模型计入熔断
 
-- 依赖 utils 2.5.1（fleet-resilience 1.0.0、fleet-observability 0.1.6）：调 ai-agent 走的内部 HTTP 客户端加了熔断，等响应头最多 8 秒（超时计为失败），之后正文两段数据之间最多 45 秒（超时以失败结束对话，不计入熔断）；熔断打开时请求不发出，对话直接返回“[模型调用失败]”。档位在 Nacos `traffic-governance.yaml` 的 `fleet.resilience.mode`，模板是 observe（只记日志和指标，不拒绝）。
+- 依赖 utils 2.5.1（fleet-resilience 1.0.0、fleet-observability 0.1.6）：调 ai-agent 走的内部 HTTP 客户端加了熔断，等响应头最多 8 秒（超时计为失败），之后正文两段数据之间最多 45 秒（超时以失败结束对话，不计入熔断）；熔断打开时请求不发出，对话直接返回“[模型调用失败]”。档位在 Nacos `traffic-governance.yaml` 的 `fleet.resilience.mode`，模板上线时是 observe（只记日志和指标，不拒绝），2026-12-23 起是 enforce（熔断与并发上限生效）。
 - 对话心跳：`POST /api/ai/chat` 做完准备工作（校验附件、取知识库，仍在接口线程上，因为换令牌要用这个线程上的登录用户）就发第一行 SSE 注释 `:keep-alive`，之后每 15 秒一行（utils `SseHeartbeat`），模型想得久时网关与客户端也看得到连接还活着。注释行不是 `data`，按 SSE 规范客户端会跳过；ai 读 ai-agent 的流时同样跳过它的心跳行。
 - 附件校验一次请求合计最多 45 秒（`ai.dialogue.media-validation-timeout`）：每次连接、等响应头、等一块正文的超时取原来的值（连接 5 秒；探测类型与读文本 5 秒，读二进制 15 秒）与剩余时间中较小的，到点按“读不到附件”失败。取附件改用 JDK 的 HttpClient：原来的 HttpURLConnection 连上之后改读超时不生效，从别的线程断开也要等读超时到点才返回（实测），正在等的一块会越过截止时间最多一个读超时，网关等对话响应头的 60 秒可能先到。
 - 对话流偶发截断（随 utils 2.5.1 修好）：utils 2.5.0 下，心跳第一行由线程池提交响应，同一时刻接口线程上 Spring Security 还在补写安全头、观测过滤器还在读响应头，Tomcat 的响应头不加锁，偶尔报空指针、截断响应（本机全量构建 256 例中出过 1 次），或丢掉安全头（探针实测约万分之七的响应没有 `X-Content-Type-Options`）。2.5.1 改成安全头在请求开头写、观测过滤器在异步开始以后不在接口线程上读响应头，ai 的生产代码不用改。测试夹具 `ResourceServerFixture` 逐个列出要装的自动配置，已把 2.5.1 新加的 `FleetSecurityHeadersAutoConfiguration` 列上，`AiDialogueHeartbeatHttpTest.securityHeadersAreWrittenBeforeTheStreamStarts` 守着它（漏列时测试里还是晚写，问题照旧）。
 - 查模型（`GET /api/agents/model`）不再另包 `ai.agent-client.timeout`（已删除），只靠上面两段超时，等响应头超时计入熔断；外面另包限时的话，熔断只看到调用方取消，不会计成失败。已知边界：收到响应头以后，正文只受两段数据间隔 45 秒的限制，比网关缺省的 9 秒长；ai-agent 发了响应头、正文卡住时，网关照样 9 秒回 504，ai 要等满 45 秒才放弃，多占一个线程（设计稿要求只靠等响应头的 8 秒，正文的限时没写）。
 - 数据库连接池借连接最多等 1 秒（原 3 秒），比调用方的时限短，提供方先放弃。
-- 上线：要与带心跳的 ai-agent 一起升级，先升 ai-agent 再升 ai；新 ai 配旧 ai-agent 时，ai-agent 8 秒内没发出第一段数据的对话会被切断，旧 ai-agent 没有心跳，对话中途连续 45 秒没有数据也会被切断。不单独重启 ai，统一在 Mac Studio 上停、升级、重启；全部服务升到 utils 2.5.0 或以上（ai、ai-agent 是 2.5.1）后再把 `fleet.resilience.mode` 从 observe 改成 enforce。
+- 上线：要与带心跳的 ai-agent 一起升级，先升 ai-agent 再升 ai；新 ai 配旧 ai-agent 时，ai-agent 8 秒内没发出第一段数据的对话会被切断，旧 ai-agent 没有心跳，对话中途连续 45 秒没有数据也会被切断。不单独重启 ai，统一在 Mac Studio 上停、升级、重启；全部服务升到 utils 2.5.0 或以上（ai、ai-agent 是 2.5.1）后再把 `fleet.resilience.mode` 从 observe 改成 enforce（2026-12-23 已切换）。
 - 回滚：先把 `fleet.resilience.mode` 改回 observe 或 off（不用重启），再换回 2.1.5（utils 2.4.0）。2.1.5 读 `ai.agent-client.timeout`，没配时是 8 秒；本次没有迁移，数据不用动。
 
 ## 2.1.7 Nacos 地址不带默认值

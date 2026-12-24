@@ -33,7 +33,7 @@ config 与 discovery 共用 custom.nacos-ip/custom.namespace。Dubbo 等独立 S
 | `fleet.http.internal.response-header-timeout`（调 ai-agent 等响应头；对话与查模型都按它，超时计入熔断） | `DEFAULT_GROUP/ai-spring.yaml`（模板未写） | 8s | — | 重启 |
 | `fleet.http.internal.body-gap-timeout`（对话正文两段数据之间；ai-agent 每 15 秒一行心跳，超时以失败结束对话，不计入熔断） | 同上 | 45s | — | 重启 |
 | `fleet.http.internal.connect-timeout`、`max-connections`、`acquire-timeout` | 同上 | 2s、50、1s | — | 重启 |
-| `fleet.resilience.*`（熔断与并发上限；ai 调 ai-agent，经 Dubbo 调 rag、user 都受它管） | `DEFAULT_GROUP/traffic-governance.yaml` | off | observe | 不用重启 |
+| `fleet.resilience.*`（熔断与并发上限；ai 调 ai-agent，经 Dubbo 调 rag、user 都受它管） | `DEFAULT_GROUP/traffic-governance.yaml` | off | enforce（2026-12-23 起；上线时先 observe） | 不用重启 |
 | `spring.datasource.dynamic.druid.max-wait`（借数据库连接最多等，毫秒） | 本仓库 `application.yml` | Druid 不限时 | 仓库值 1000（原 3000） | 重启 |
 
 - 对话接口做完准备工作（校验附件、取知识库）先发一行 SSE 注释 `:keep-alive`，之后每 15 秒一行（utils `SseHeartbeat`），不是配置项。按设计稿，网关等对话响应头 60 秒，附件合计 45 秒加取知识库 5 秒在它之内。
