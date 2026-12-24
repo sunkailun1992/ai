@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Nacos 地址只从环境变量取（例如 http://<NACOS_HOST>:8848），不带默认值：公开仓库不写内网地址。namespace 缺省个人的 github-dev。
+# Nacos 地址（例如 http://<NACOS_HOST>:8848）与命名空间（也就是环境名）只从环境变量取，都不带默认值：公开仓库不写内网地址，也不替调用者选环境。
 NACOS_ADDR="${NACOS_ADDR:-}"
-NACOS_NAMESPACE="${NACOS_NAMESPACE:-github-dev}"
+NACOS_NAMESPACE="${NACOS_NAMESPACE:-}"
 NACOS_USERNAME="${NACOS_USERNAME:-}"
 NACOS_PASSWORD="${NACOS_PASSWORD:-}"
 NACOS_CONTEXT_PATH="${NACOS_CONTEXT_PATH:-/nacos}"
 
 if [[ -z "${NACOS_ADDR}" ]]; then
   printf 'NACOS_ADDR is required, for example NACOS_ADDR=http://<NACOS_HOST>:8848\n' >&2
+  exit 2
+fi
+
+if [[ -z "${NACOS_NAMESPACE}" ]]; then
+  printf 'NACOS_NAMESPACE is required: name the environment to read, for example NACOS_NAMESPACE=<environment>\n' >&2
   exit 2
 fi
 

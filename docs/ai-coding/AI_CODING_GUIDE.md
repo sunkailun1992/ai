@@ -123,7 +123,7 @@
 ```bash
 ./gradlew test --no-daemon
 bash -n scripts/check-nacos-ai-config.sh
-NACOS_USERNAME=nacos NACOS_PASSWORD=nacos bash scripts/check-nacos-ai-config.sh
+NACOS_ADDR=http://<NACOS_HOST>:8848 NACOS_NAMESPACE=<环境名> NACOS_USERNAME=<只读账号> NACOS_PASSWORD=<口令> bash scripts/check-nacos-ai-config.sh
 ```
 
 涉及 Agent 接口、DDL、文件 token 或会话归属时，必须执行相关测试或说明无法执行原因。
