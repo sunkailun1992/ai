@@ -119,6 +119,12 @@ NACOS_ADDR=http://<NACOS_HOST>:8848 NACOS_NAMESPACE=<环境名> NACOS_USERNAME=<
 
 2026-11-11 前那一批的通用安全、隔离与验证边界见 [安全与架构说明](docs/security-architecture-sync.md)（历史批次记录，不再维护）；现行的身份与隔离见本文“AI 可信身份与会话隔离”一节与 utils 的 `docs/ai-coding/AUTH_SPEC.md`。
 
+## 服务镜像
+
+`ci.yml` 的 `Service Image` 任务调用 utils 的可复用工作流 `service-image.yml`，把这个仓库构建成镜像，并核对镜像配置、证书能不能并入信任库、应用取不到 Nacos 配置时会不会明确失败。推送到 `main` 才发布到 GHCR（`linux/amd64` 与 `linux/arm64`，带物料清单与签名的来源证明），拉取请求和手动触发不发布。标签、按摘要引用和核对签名的办法见 utils 的 `ops/image/README.md`。
+
+同一个镜像可以部署到任意环境。三个 profile 的引导配置随 jar 进了镜像，所以镜像里带着连 Nacos 的缺省值，其中有开发、测试环境应用账号的口令，没有生产环境的。部署不靠这些缺省值，`APP_ENV`、`GITHUB_NACOS_*` 等变量都在部署时给：服务器上用 utils 的 `ops/compose/services`，Kubernetes 用 utils 的 `ops/k8s/fleet`。
+
 ## 本批可观测性接入
 
 公共能力精确消费 `com:utils:1.6.2`（公共制品和消费者须先完成 Maven Local 验证，再发布匹配 main 制品）。九服务共享 `actuator.yaml` 暴露 health/info/prometheus；除 health 外仍要求 `actuatorReq` 运维令牌，空值或错误值失败关闭。`logging.yml` 使用 ECS 固定字段白名单，未知 MDC、原始消息、正文和异常不进入采集结果；OTel agent 标准 `trace_id/span_id` 与业务会话 ID 分开。应用指标带固定 application/environment 标签，禁止动态业务 ID。
