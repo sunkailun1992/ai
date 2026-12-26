@@ -22,7 +22,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * H2 内存库环境下正常装配，是数据库实体和配置变更的最低安全网。</p>
  */
 @SpringBootTest(properties = { // 测试环境覆盖外部依赖配置。
-        "spring.profiles.active=dev", // 测试固定使用 dev 段配置，避免默认 prod 段的生产数据库和日志路径。
         "spring.config.name=ai-isolated-test", // 独立测试配置名，不加载含远程 import 的部署入口。
         "spring.cloud.nacos.config.import-check.enabled=false",
         "ai.bootstrap.seed-demo-content=true", // 仅测试显式加载仓库中的历史演示种子。
@@ -43,7 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "mysql-gray.password=", // H2 灰度库空密码。
         "mysql-gray.driverClassName=org.h2.Driver", // H2 灰度库驱动。
         "logging.file.path=build/logs", // 测试日志写入构建目录，不污染项目根目录和服务器路径。
-        "logging.file.name=build/logs/ai-test.log" // 覆盖 dev 段的 ./logs/ai.log，避免构建后工作区出现未跟踪日志。
+        "logging.file.name=build/logs/ai-test.log" // 不写到缺省的 ./logs/ai.log，避免构建后工作区出现未跟踪日志。
 })
 class AiApplicationTests {
 

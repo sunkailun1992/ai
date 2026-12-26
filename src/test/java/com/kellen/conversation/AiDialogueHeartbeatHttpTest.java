@@ -395,7 +395,7 @@ class AiDialogueHeartbeatHttpTest {
 
         @Bean(destroyMethod = "close")
         FleetInternalHttp agentHttp(Fixture fixture) {
-            return AgentInstances.of("ai-agent", fixture.agentUrl()).internalHttp(null, fixture.resilience(), fixture.timeouts());
+            return AgentInstances.of("ai-agent", fixture.agentUrl()).internalHttp(fixture.resilience(), fixture.timeouts());
         }
 
         @Bean

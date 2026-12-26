@@ -19,7 +19,7 @@
 ./gradlew bootRun
 ```
 
-运行配置通过 `src/main/resources/application.yml` 选择 profile，再由 `application-dev.yml`、`application-test.yml`、`application-prod.yml` 接入对应环境的 Nacos 配置中心。真实模型 Key、数据库密码、OSS 密钥和 Nacos 凭据必须放在配置中心或环境变量，不得提交到仓库、测试资源或 GitHub Actions 明文。
+运行配置通过 `src/main/resources/application.yml` 选择 profile，再由 `application-prod.yml` 接入 Nacos 配置中心。真实模型 Key、数据库密码、OSS 密钥和 Nacos 凭据必须放在配置中心或环境变量，不得提交到仓库、测试资源或 GitHub Actions 明文。
 
 ## 3. 必要配置
 
@@ -35,7 +35,7 @@
 - `redis.yaml`
 - `seata.yaml`
 - `dubbo.yaml`
-- `local-canary.yaml`（仅 dev profile）
+- `canary.yaml`
 
 `ai-spring.yaml`（原 `ai.yaml` 已合并进来）放本服务的框架与环境配置。`ai.dialogue.*` 都有代码缺省值，要改时才写进去，改后重启生效；键与缺省值见 [环境配置规范](ENVIRONMENT_CONFIG_SPEC.md)。
 

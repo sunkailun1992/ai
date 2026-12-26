@@ -11,7 +11,7 @@
 
 ## 通用工程与 Git 交付约束
 
-- 个人 GitHub 仅保留 `main` 长期分支，不再创建 `test/preprod`；短功能分支交付后清理。Git 分支不自动决定 profile/namespace。个人 dev 入口与公共库 `com` 坐标保持；Nacos 的地址、命名空间、账号、口令写在三个 profile 的 `application-<profile>.yml` 里当缺省值（维护者 2026-12-25 定，不要再去掉），每个 profile 只连自己的环境，同名变量 `GITHUB_NACOS_*` 可以覆盖；不能复制公司环境或业务分支规则覆盖。
+- 个人 GitHub 仅保留 `main` 长期分支，不再创建 `test/preprod`；短功能分支交付后清理。Git 分支不自动决定 profile/namespace。每个服务只有一份 `application-prod.yml`，缺省 profile 就是 `prod`（维护者 2026-12-26 定，不要再加 dev、test）；灰度实例用 `APP_ENV=prod,canary`，见 utils 的 `docs/ai-coding/CANARY_SPEC.md`。Nacos 的地址、命名空间、账号、口令写在里面当缺省值（维护者 2026-12-25 定，不要再去掉），同名变量 `GITHUB_NACOS_*` 可以覆盖；公共库 `com` 坐标保持；不能复制公司环境或业务分支规则覆盖。
 - 修改前先核仓库、HEAD、dirty、worktree 和其他会话，再 fetch；普通新目标从最新 origin/main 建短分支，同一任务续作和用户明确基线按现有授权处理。完整功能与必需跨仓配套一起验证交付。
 - 本任务已授权合 main 并清理时，完整功能进入远端 main 且包含关系读回通过后清理本地和远程功能分支；未合、被其他 worktree 使用或仍有唯一工作时保留。保护 `main`，不强推，不用强删绕过检查。细则见 `docs/ai-coding/BRANCHING_SPEC.md`。
 - 高风险变更必须有独立风险验证，不能只依赖实现者的唯一自证测试；Review 可按需补充，不增加已授权提交/合并/推送的人工批准门禁。纯文档运行差异、路径和凭据检查，不机械重跑 Java 测试。
@@ -26,7 +26,7 @@
 - 项目类型：患者分析与多模态报告解读后端
 - 技术栈：Java 21、Spring Boot 4、Spring AI、Spring Cloud Alibaba、Nacos、Dubbo、MyBatis-Plus、PostgreSQL、Gradle Wrapper、`com:rpc-api`、`com:utils`
 - 外部模型：Google Gemini、DeepSeek/OpenAI-compatible、通义千问 DashScope/OpenAI-compatible（由 `ai-agent` 执行层配置）
-- Utils 制品隔离：本 GitHub 个人项目固定使用 `com:utils:2.5.1`；公司项目使用 `com.kellen:utils`。二者共用私有 Maven 地址，以 group 区分制品；Java 包名 `com.kellen.*` 不随 Maven group 改动。
+- Utils 制品隔离：本 GitHub 个人项目只用 `com:utils`（版本以 `build.gradle` 为准）；公司项目使用 `com.kellen:utils`。二者共用私有 Maven 地址，以 group 区分制品；Java 包名 `com.kellen.*` 不随 Maven group 改动。
 - 核心风险：模型 Provider 选错、医疗 Prompt 污染、外部媒体 URL SSRF、重新引入 AI 对话文件流入口、密钥泄露、患者资料越权、会话历史越权、日志输出用户隐私
 
 ## 修改前阅读顺序

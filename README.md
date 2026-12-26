@@ -2,17 +2,21 @@
 
 `ai` 是 AI 患者分析助手的主业务服务，基于 Java 21、Spring Boot、Spring Cloud Alibaba、Nacos 3.x、MyBatis-Plus 和 Gradle Wrapper 构建。
 
-个人公共包固定为 `com:utils:2.5.1`，跨服务契约固定为 `com:rpc-api:2.0.0`。个人与公司共用私有 Maven 地址，utils 分别使用 `com` 与 `com.kellen` group 隔离；Java 包名保持 `com.kellen.*`。
+个人公共包是 `com:utils`（版本以 `build.gradle` 为准），跨服务契约固定为 `com:rpc-api:2.0.0`。个人与公司共用私有 Maven 地址，utils 分别使用 `com` 与 `com.kellen` group 隔离；Java 包名保持 `com.kellen.*`。
 
 本服务只负责登录身份编排、文件 token、聊天记忆和调用审计。真实模型执行已经拆到 `ai-agent`，主服务经 Nacos 服务发现直连 Agent 接口，不再保留 Spring AI 模型客户端、本地 Qdrant RAG 执行链、本地 Provider 切换或本地模型兜底；知识检索经 `rag` 服务的 RPC 完成。
 
 代码分支只保留 `main`（正式主干）与短功能分支。分支不自动改变运行 profile；完整功能进入远端 main 并核对后，按本任务授权清理本地与远程功能分支，保护未合、其他 worktree 占用及长期分支。细则见 [分支管理规范](docs/ai-coding/BRANCHING_SPEC.md)。
 
-## 本地 dev 启动
+## 本地启动
 
-本地默认使用 `dev` profile：Nacos 的地址、命名空间、账号、口令取 `application-dev.yml` 里的缺省值，拉下代码就能启动，下面的私有引导文件不是必需的，只用来覆盖缺省值。IDE 的 working directory、`./gradlew bootRun` 和 `java -jar build/libs/<服务名>.jar` 的当前目录必须是本服务仓库根目录，Spring 才会自动读取私有引导文件 `config/application-dev.yml`（也可用 `.yaml`，旧的 `config/application-dev.properties` 仍兼容）。该私有文件由本机入口生成、权限为 `0600`，仅保存 Nacos 连接的五个引导键；不放模型或数据库密钥，不提交 Git，也不修改 `application.yml`。从其它目录启动时，应显式设置 `spring.config.additional-location`，不能假设自动搜索会定位到服务仓库。
+缺省 profile 是 `prod`，直接启动就行：`application-prod.yml` 里写着连 Nacos 的地址、命名空间、账号与口令缺省值，连的是现在唯一的一套环境 `github-dev`。IDE 的 working directory、`./gradlew bootRun` 和 `java -jar build/libs/ai.jar` 的当前目录都用本仓库根目录。
 
-同名 OS 环境变量优先于私有文件，私有文件优先于写在 `application-<profile>.yml` 里的缺省值；服务器、容器与 Kubernetes 上直接用进程环境变量覆盖。三个 profile 各连各的环境：`dev` 连 `github-dev`，`test` 连 `github-test`，`prod` 连 `github-prod`（生产环境还没有建，口令不带缺省值，不给时启动失败）。变量设成空串不算没提供，不报错、也不用缺省值，Nacos 客户端把空地址回落到 `127.0.0.1:8848`、把空命名空间当成 public，所以私有文件与环境里不要留空的键。控制台使用 `18080`，客户端/SDK 使用 `8848`，SDK gRPC 连接使用 `9848`，不能把控制台端口当客户端地址。远端业务配置仍从 Nacos 读取。单独激活 `test` 或 `prod` 不会读取这个 dev 私有文件，用对应 profile 文件里的缺省值，五个引导变量（地址、命名空间、分组、账号、口令）可由进程环境变量覆盖。服务器、容器与 Kubernetes 上必须显式给 `APP_ENV=test` 或 `prod`；不给时缺省是 `dev`，那是开发机形态：网关不注册、主端口只监听 `127.0.0.1`，别的机器连不上；其余 Java 服务改用灰度服务名 `<服务名>-canary-<标签>`，按原服务名找不到，没带灰度授权的业务请求一律拒绝，Nacos 的 `local-canary.yaml` 没标就绪时也不注册；`test`、`prod` 没有这些设置，网关在 `prod` 下另外缺省关闭 Swagger UI 与 OpenAPI 文档。
+要连别处时覆盖缺省值：进程环境变量 `GITHUB_NACOS_SERVER_ADDR`、`GITHUB_NACOS_NAMESPACE`、`GITHUB_NACOS_GROUP`、`GITHUB_NACOS_USERNAME`、`GITHUB_NACOS_PASSWORD` 优先，其次是仓库根目录下私有的 `config/application-prod.yml`（权限 `0600`，已加入 `.gitignore`；从别的目录启动读不到它，要显式设 `spring.config.additional-location`）。服务器、容器与 Kubernetes 用进程环境变量。变量设成空串不算没提供，不报错、也不用缺省值，Nacos 客户端把空地址回落到 `127.0.0.1:8848`、把空命名空间当成 public，所以不要留空的键。控制台使用 `18080`，客户端/SDK 使用 `8848`，SDK gRPC 连接使用 `9848`，不能把控制台端口当客户端地址。
+
+灰度实例用 `APP_ENV=prod,canary` 启动：注册名变成 `ai-canary-<标签>`，不灌演示内容，没带有效灰度凭据的请求一律拒绝。谁走灰度由 Nacos `canary.yaml` 的名单与比例决定，怎么开关、代码要守什么见 utils 的 `docs/ai-coding/CANARY_SPEC.md`。
+
+除了引导配置里这一组 Nacos 连接（本仓库公开，靠这台 Nacos 只在内网可达），别的凭据只放在部署方的私有输入里（本机私有文件、目标机的环境文件或集群 Secret）。完整约定见 `docs/ai-coding/ENVIRONMENT_CONFIG_SPEC.md`。
 
 ## 核心能力
 
@@ -59,7 +63,7 @@ AiDialogueController
 
 ## Nacos 配置
 
-本地 `application.yml` 只负责选 profile；各 profile（`application-dev.yml` 等）连接 Nacos 并导入本服务需要的 Data ID，清单见 [AI 编码指南](docs/ai-coding/AI_CODING_GUIDE.md)“必要配置”。基础设施地址统一由 `reuse-configuration.yaml` 维护，业务配置不写裸 IP；模板、私有渲染与发布见 utils 的 `ops/README.md`。
+`application.yml` 只负责选 profile；`application-prod.yml` 连接 Nacos 并导入本服务需要的 Data ID，清单见 [AI 编码指南](docs/ai-coding/AI_CODING_GUIDE.md)“必要配置”。基础设施地址统一由 `reuse-configuration.yaml` 维护，业务配置不写裸 IP；模板、私有渲染与发布见 utils 的 `ops/README.md`。
 
 `ai-spring.yaml`（位于全局 Nacos 配置 group `DEFAULT_GROUP`）放本服务的框架与环境配置。`ai.dialogue.*` 等业务键都有代码缺省值，要改时才写进去，改后重启生效。2.1.0 起 ai 经服务发现直连 ai-agent（utils 的内部 HTTP 客户端 `FleetInternalHttp`），不读 Nacos AI Registry 的 AgentCard，也不配 `ai.agent-registry.*`；Agent 不可用时对话按失败返回，不会绕回本地模型执行。
 
@@ -123,7 +127,7 @@ NACOS_ADDR=http://<NACOS_HOST>:8848 NACOS_NAMESPACE=<环境名> NACOS_USERNAME=<
 
 `ci.yml` 的 `Service Image` 任务调用 utils 的可复用工作流 `service-image.yml`，把这个仓库构建成镜像，并核对镜像配置、证书能不能并入信任库、应用取不到 Nacos 配置时会不会明确失败。推送到 `main` 才发布到 GHCR（`linux/amd64` 与 `linux/arm64`，带物料清单与签名的来源证明），拉取请求和手动触发不发布。标签、按摘要引用和核对签名的办法见 utils 的 `ops/image/README.md`。
 
-同一个镜像可以部署到任意环境。三个 profile 的引导配置随 jar 进了镜像，所以镜像里带着连 Nacos 的缺省值，其中有开发、测试环境应用账号的口令，没有生产环境的。部署不靠这些缺省值，`APP_ENV`、`GITHUB_NACOS_*` 等变量都在部署时给：服务器上用 utils 的 `ops/compose/services`，Kubernetes 用 utils 的 `ops/k8s/fleet`。
+同一个镜像可以部署到任意环境，也能当灰度实例跑（部署时给 `APP_ENV=prod,canary`）。引导配置随 jar 进了镜像，所以镜像里带着连 Nacos 的缺省值，其中有应用账号的口令。部署不靠这些缺省值，`APP_ENV`、`GITHUB_NACOS_*` 等变量都在部署时给：服务器上用 utils 的 `ops/compose/services`，Kubernetes 用 utils 的 `ops/k8s/fleet`。
 
 ## 本批可观测性接入
 
@@ -305,3 +309,7 @@ provider/platform/endpoint/bucket/region 创建后固定；KEEP 必须省略两�
 ## 2.2.2 跟 utils 2.6.1
 
 - 跟 `com:utils:2.6.1`（`fleet-identity` 1.3.1）：1.3.0 取证书续期抖动用的随机算法在 `jdk.random` 模块里，只带 JRE 的镜像没有这个模块，服务在容器里一启动就失败；1.3.1 改用 `java.util.Random`。开发机跑完整 JDK，行为不变。镜像由 utils 的可复用流水线构建，见“服务镜像”一节。生产代码与接口不变，不需要改私有文件，也不需要为这一版重启。回滚：退回 `2.2.1`（它做成的 JRE 镜像起不来），没有数据库变更。
+
+## 2.3.0 只有一份环境配置，按规则走灰度
+
+- 只有一份环境配置，按名单和比例走灰度（维护者 2026-12-26 定；`com:utils` 升到 `2.7.0`）：引导配置只剩 `application.yml` 与 `application-prod.yml`，缺省 profile 就是 `prod`；`application-dev.yml`、`application-test.yml` 删除，再写 `APP_ENV=dev` 或 `test` 会启动失败。连的还是原来 dev 那一套环境，四项缺省值与覆盖用的变量不变；私有引导文件改名为 `config/application-prod.yml`。不给 `APP_ENV` 起的是正常实例，灰度实例用 `APP_ENV=prod,canary`；谁走灰度由 Nacos `canary.yaml` 决定，改了不用重启。开发机专用的那一套本机灰度（Nacos `local-canary.yaml`）去掉。检索资料失败时，只有这次该由 rag 的灰度实例处理才终止本轮；rag 没有灰度实例时，灰度请求和普通请求一样，只是少了资料。灰度实例不灌演示内容。上线前先发布 Nacos 的 `canary.yaml` 与 `traffic-governance.yaml`。回滚：退回 `2.2.2`，私有引导文件改回 `config/application-dev.yml`；没有数据库变更。

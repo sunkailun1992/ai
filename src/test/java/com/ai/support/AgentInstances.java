@@ -1,9 +1,10 @@
 package com.ai.support;
 
-import com.kellen.http.internal.CanaryTargetResolver;
 import com.kellen.http.internal.FleetInternalHttp;
 import com.kellen.http.internal.FleetInternalHttpProperties;
 import com.kellen.resilience.FleetResilience;
+import com.kellen.traffic.CanaryPolicy;
+import com.kellen.traffic.CanaryTestPolicies;
 import org.springframework.cloud.client.DefaultServiceInstance;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.loadbalancer.DefaultResponse;
@@ -16,7 +17,6 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import java.net.URI;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -71,24 +71,37 @@ public final class AgentInstances implements ReactiveLoadBalancer.Factory<Servic
     }
 
     /**
-     * 不熔断、各段超时取 utils 的缺省值（连接 2 秒、等响应头 8 秒、正文间隔 45 秒）。
+     * 没有服务有灰度实例，不熔断，各段超时取 utils 的缺省值（连接 2 秒、等响应头 8 秒、正文间隔 45 秒）。
      *
-     * @param signingKey 灰度授权的签名钥；不测灰度时可为空
      * @return 用本替身选实例的内部 HTTP 客户端
      */
-    public FleetInternalHttp internalHttp(String signingKey) {
-        return internalHttp(signingKey, FleetResilience.disabled(), timeouts(Duration.ofSeconds(8), Duration.ofSeconds(45)));
+    public FleetInternalHttp internalHttp() {
+        return internalHttp(CanaryTestPolicies.stable("ai"));
     }
 
     /**
-     * @param signingKey 灰度授权的签名钥；不测灰度时可为空
+     * 同 {@link #internalHttp()}，另给灰度规则。
+     *
+     * @param canary 灰度规则
+     * @return 用本替身选实例的内部 HTTP 客户端
+     */
+    public FleetInternalHttp internalHttp(CanaryPolicy canary) {
+        return internalHttp(canary, FleetResilience.disabled(), timeouts(Duration.ofSeconds(8), Duration.ofSeconds(45)));
+    }
+
+    /**
+     * 没有服务有灰度实例，另给熔断与各段超时。
+     *
      * @param resilience 熔断与并发上限
      * @param properties 各段超时与连接池
      * @return 用本替身选实例的内部 HTTP 客户端
      */
-    public FleetInternalHttp internalHttp(String signingKey, FleetResilience resilience, FleetInternalHttpProperties properties) {
-        return new FleetInternalHttp(new CanaryTargetResolver(() -> signingKey, Clock.systemUTC()), this,
-                new BlockingLoadBalancerClient(this), null, null, resilience, properties);
+    public FleetInternalHttp internalHttp(FleetResilience resilience, FleetInternalHttpProperties properties) {
+        return internalHttp(CanaryTestPolicies.stable("ai"), resilience, properties);
+    }
+
+    private FleetInternalHttp internalHttp(CanaryPolicy canary, FleetResilience resilience, FleetInternalHttpProperties properties) {
+        return new FleetInternalHttp(canary, this, new BlockingLoadBalancerClient(this), null, null, resilience, properties);
     }
 
     /**

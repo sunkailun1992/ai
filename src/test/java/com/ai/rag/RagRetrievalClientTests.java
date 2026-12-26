@@ -5,13 +5,11 @@ import com.kellen.rpc.rag.RagRetrievalRpcDTO;
 import com.kellen.rpc.rag.RagRetrievalRpcRequest;
 import com.kellen.rpc.rag.RagRetrievalRpcService;
 import com.kellen.traffic.CanaryContext;
-import com.kellen.traffic.CanaryGrant;
+import com.kellen.traffic.CanaryTestPolicies;
 import org.apache.dubbo.rpc.RpcException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
-
-import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -33,47 +31,47 @@ class RagRetrievalClientTests {
         dto.setMatched(true);
         dto.setContext("  reference context  ");
         when(rpcService.retrieve(any(RagRetrievalRpcRequest.class))).thenReturn(dto);
-        RagRetrievalClient client = new RagRetrievalClient();
-        ReflectionTestUtils.setField(client, "ragRetrievalRpcService", rpcService);
 
-        String context = client.retrieveContext("患者问题", "conversation-1");
+        String context = client(rpcService, "rag").retrieveContext("患者问题", "conversation-1");
 
         assertEquals("reference context", context);
     }
 
     @Test
     void shouldReturnEmptyContextWhenRagUnavailable() {
-        RagRetrievalClient client = new RagRetrievalClient();
-
-        String context = client.retrieveContext("患者问题", "conversation-1");
+        String context = client(null, "rag").retrieveContext("患者问题", "conversation-1");
 
         assertEquals("", context);
     }
 
     @Test
     void rpcUnavailabilityFailsOnlyForCanaryTraffic() {
-        RagRetrievalRpcService rpcService = mock(RagRetrievalRpcService.class);
-        when(rpcService.retrieve(any(RagRetrievalRpcRequest.class)))
-                .thenThrow(new RpcException(RpcException.NO_INVOKER_AVAILABLE_AFTER_FILTER, "synthetic-private-rpc-details"));
-        RagRetrievalClient client = new RagRetrievalClient();
-        ReflectionTestUtils.setField(client, "ragRetrievalRpcService", rpcService);
+        RagRetrievalClient client = client(unavailable(), "rag");
 
         assertEquals("", client.retrieveContext("患者问题", "conversation-1"));
-        bindCanary();
+        CanaryContext.set(CanaryTestPolicies.MARKED);
         var error = assertThrows(RagRetrievalClient.CanaryUnavailableException.class,
                 () -> client.retrieveContext("患者问题", "conversation-1"));
         assertEquals("RAG_CANARY_UNAVAILABLE", error.getMessage());
     }
 
+    /** rag 没有灰度实例时，灰度请求也由正常实例检索：出了问题照旧只是少了资料，不能让名单里的人整轮对话失败。 */
+    @Test
+    void canaryTrafficServedByANormalRagDegradesLikeEveryoneElse() {
+        CanaryContext.set(CanaryTestPolicies.MARKED);
+
+        assertEquals("", client(unavailable(), "ai").retrieveContext("患者问题", "conversation-1"));
+        assertEquals("", client(null, "ai").retrieveContext("患者问题", "conversation-1"));
+    }
+
     @Test
     void canaryRequiresRpcResponseButAllowsSuccessfulNoMatch() {
-        RagRetrievalClient client = new RagRetrievalClient();
-        bindCanary();
+        CanaryContext.set(CanaryTestPolicies.MARKED);
         assertThrows(RagRetrievalClient.CanaryUnavailableException.class,
-                () -> client.retrieveContext("患者问题", "conversation-1"));
+                () -> client(null, "rag").retrieveContext("患者问题", "conversation-1"));
 
         RagRetrievalRpcService rpcService = mock(RagRetrievalRpcService.class);
-        ReflectionTestUtils.setField(client, "ragRetrievalRpcService", rpcService);
+        RagRetrievalClient client = client(rpcService, "rag");
         assertThrows(RagRetrievalClient.CanaryUnavailableException.class,
                 () -> client.retrieveContext("患者问题", "conversation-1"));
 
@@ -83,8 +81,17 @@ class RagRetrievalClientTests {
         assertEquals("", client.retrieveContext("患者问题", "conversation-1"));
     }
 
-    private void bindCanary() {
-        CanaryContext.set(new CanaryContext.Snapshot(
-                new CanaryGrant("ai", "blue", Instant.parse("2099-01-01T00:00:00Z")), "synthetic-grant"));
+    /** ai 自己是正常实例；{@code canaryServices} 是登记了灰度实例的服务。 */
+    private static RagRetrievalClient client(RagRetrievalRpcService rpcService, String... canaryServices) {
+        RagRetrievalClient client = new RagRetrievalClient(CanaryTestPolicies.stable("ai", canaryServices));
+        ReflectionTestUtils.setField(client, "ragRetrievalRpcService", rpcService);
+        return client;
+    }
+
+    private static RagRetrievalRpcService unavailable() {
+        RagRetrievalRpcService rpcService = mock(RagRetrievalRpcService.class);
+        when(rpcService.retrieve(any(RagRetrievalRpcRequest.class)))
+                .thenThrow(new RpcException(RpcException.NO_INVOKER_AVAILABLE_AFTER_FILTER, "synthetic-private-rpc-details"));
+        return rpcService;
     }
 }

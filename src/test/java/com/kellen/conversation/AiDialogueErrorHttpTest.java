@@ -159,7 +159,7 @@ class AiDialogueErrorHttpTest {
         @Bean AiAgentClient client(Upstream upstream) {
             return new AiAgentClient(mock(AiModelSelectionService.class), AgentTokenFixture.fixedToken("fixture-agent-token"),
                     com.ai.support.AgentInstances.of("ai-agent", "http://127.0.0.1:1").with("ai-agent", () -> upstream.url)
-                            .internalHttp(null), com.ai.support.UserContextTestModes.of("off"));
+                            .internalHttp(), com.ai.support.UserContextTestModes.of("off"));
         }
         @Bean AiDialogueService dialogue(DbChatMemoryService memory, ChatAuditService audit,
                                         AiAgentClient client,

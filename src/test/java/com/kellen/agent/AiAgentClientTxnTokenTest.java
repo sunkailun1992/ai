@@ -217,7 +217,7 @@ class AiAgentClientTxnTokenTest {
         AiModelSelectionService selection = mock(AiModelSelectionService.class);
         when(selection.currentProvider()).thenReturn("qwen");
         return new AiAgentClient(selection, oauth2Clients,
-                AgentInstances.of("ai-agent", AGENT.baseUrl()).internalHttp(null), UserContextTestModes.of(mode));
+                AgentInstances.of("ai-agent", AGENT.baseUrl()).internalHttp(), UserContextTestModes.of(mode));
     }
 
     private static List<String> stream(AiAgentClient client, TxnTokenSession session) {

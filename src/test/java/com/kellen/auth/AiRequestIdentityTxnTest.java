@@ -19,6 +19,7 @@ import com.kellen.security.oauth2.SecurityContextResult;
 import com.kellen.security.txn.TxnTokenBinding;
 import com.kellen.security.txn.TxnTokenRequest;
 import com.kellen.security.txn.TxnTokenSession;
+import com.kellen.traffic.CanaryTestPolicies;
 import com.kellen.utils.context.TenantContextHolder;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
@@ -97,7 +98,7 @@ class AiRequestIdentityTxnTest {
             thread.set(Thread.currentThread().getName());
             return new RagRetrievalRpcDTO();
         };
-        RagRetrievalClient rag = new RagRetrievalClient();
+        RagRetrievalClient rag = new RagRetrievalClient(CanaryTestPolicies.stable("ai"));
         ReflectionTestUtils.setField(rag, "ragRetrievalRpcService", rpc);
         AiAgentClient agent = mock(AiAgentClient.class);
         when(agent.patientAnalysisStream(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),

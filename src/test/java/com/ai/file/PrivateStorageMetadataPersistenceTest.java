@@ -23,7 +23,6 @@ import static org.mockito.Mockito.*;
 /** H2 / MyBatis 真读写保留平台，切换默认平台不改变已登记文件的读取位置。 */
 @SpringBootTest(properties = { // 测试环境覆盖外部依赖配置。
         "test.storage.metadata.fixture=true",
-        "spring.profiles.active=dev", // 测试固定使用 dev 段配置，避免默认 prod 段的生产数据库和日志路径。
         "ai.oss.endpoint=oss.example.invalid",
         "ai.oss.bucket=legacy-private",
         "ai.oss.access-key-id=synthetic-id",
@@ -48,7 +47,7 @@ import static org.mockito.Mockito.*;
         "mysql-gray.password=", // H2 灰度库空密码。
         "mysql-gray.driverClassName=org.h2.Driver", // H2 灰度库驱动。
         "logging.file.path=build/logs", // 测试日志写入构建目录，不污染项目根目录和服务器路径。
-        "logging.file.name=build/logs/ai-file-persistence-test.log" // 覆盖 dev 段的 ./logs/ai.log，避免构建后工作区出现未跟踪日志。
+        "logging.file.name=build/logs/ai-file-persistence-test.log" // 不写到缺省的 ./logs/ai.log，避免构建后工作区出现未跟踪日志。
 })
 @Transactional
 @Import(PrivateStorageMetadataPersistenceTest.Crypto.class)

@@ -9,7 +9,6 @@ import com.kellen.observability.AiModelCallObserver;
 import com.kellen.prompt.AiRolePromptService;
 import com.kellen.rag.RagRetrievalClient;
 import com.kellen.traffic.CanaryContext;
-import com.kellen.traffic.CanaryGrant;
 import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.Span;
@@ -24,7 +23,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
-import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -190,10 +188,8 @@ class AiDialogueTraceTest {
 
     @Test
     void canaryRagFailureStopsBeforeAgentAndRestoresSubscriberLane() throws Exception {
-        var canary = new CanaryContext.Snapshot(
-                new CanaryGrant("ai", "blue", Instant.parse("2099-01-01T00:00:00Z")), "synthetic-grant");
-        var workerLane = new CanaryContext.Snapshot(
-                new CanaryGrant("ai", "other", Instant.parse("2099-01-01T00:00:00Z")), "synthetic-worker-grant");
+        var canary = new CanaryContext.Snapshot("gray");
+        var workerLane = new CanaryContext.Snapshot("other");
         when(rag.retrieveContext(any(), any())).thenAnswer(invocation -> {
             if (CanaryContext.get() == canary) {
                 throw new RagRetrievalClient.CanaryUnavailableException();
@@ -232,8 +228,7 @@ class AiDialogueTraceTest {
 
     @Test
     void agentAssemblyReceivesVerifiedLaneWithoutLeakingItToSubscription() {
-        var canary = new CanaryContext.Snapshot(
-                new CanaryGrant("ai", "blue", Instant.parse("2099-01-01T00:00:00Z")), "synthetic-grant");
+        var canary = new CanaryContext.Snapshot("gray");
         when(agent.patientAnalysisStream(any(), any(), any(), any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             assertSame(canary, CanaryContext.get());

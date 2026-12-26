@@ -267,7 +267,7 @@ class AiAgentStreamProtocolHttpTests {
 
     private AiAgentClient client() {
         return new AiAgentClient(mock(AiModelSelectionService.class), com.ai.support.AgentTokenFixture.fixedToken("fixture-agent-token"),
-                com.ai.support.AgentInstances.of("ai-agent", "http://127.0.0.1:" + server.port()).internalHttp(null),
+                com.ai.support.AgentInstances.of("ai-agent", "http://127.0.0.1:" + server.port()).internalHttp(),
                 com.ai.support.UserContextTestModes.of("off"));
     }
 

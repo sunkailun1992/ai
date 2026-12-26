@@ -30,7 +30,7 @@ public class AiApplication {
     /**
      * JVM 进程入口，启动 Spring 容器并加载患者分析 AI 服务。
      *
-     * @param args 命令行参数，例如 --spring.profiles.active=dev。
+     * @param args 命令行参数，例如 --server.port=7300。
      */
     public static void main(String[] args) {
         SpringApplication.run(AiApplication.class, args); // 引导 Spring Boot 应用。

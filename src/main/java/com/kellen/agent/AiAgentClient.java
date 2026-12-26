@@ -31,8 +31,8 @@ import java.util.List;
  *
  * <p>经 utils 的内部 HTTP 客户端直连 ai-agent（服务身份第二期）：在 Nacos 服务发现里选 {@value #AGENT_SERVICE} 的实例，
  * 内部 HTTP 打开时走 mTLS 并核对对端身份是 ai-agent；不再读 AgentCard 地址、也不再绕回网关（AgentCard 地址仍是网关的公开地址，
- * 供外部客户端用）。带灰度授权时目标改成 {@code ai-agent-canary-<标签>} 并按 ai-agent 重签授权，选不到就失败、不回落稳定实例；
- * 流式与模型查询两类请求都按灰度走。灰度快照在调用线程上取下，随请求带进去（订阅可能换线程）。</p>
+ * 供外部客户端用）。灰度请求按灰度规则选实例：ai-agent 有灰度实例就去灰度实例，选不到就失败、不回落正常实例；没有就去正常实例，标记照带。
+ * 流式与模型查询两类请求都这样走。灰度快照在调用线程上取下，随请求带进去（订阅可能换线程）。</p>
  *
  * <p>每个请求都带 RFC 8693 令牌交换换来的访问令牌（客户端注册 {@value #AGENT_REGISTRATION}：当前用户的令牌换成受众
  * {@code github-ai-agent} 的令牌）；没换到令牌就报错，不调用 ai-agent。当前用户在建请求时记下（utils 的

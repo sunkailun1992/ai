@@ -13,6 +13,7 @@ import com.kellen.resilience.ResilienceSettings.WindowType;
 import com.kellen.security.oauth2.client.FleetOAuth2Clients;
 import com.kellen.traffic.CanaryContext;
 import com.kellen.traffic.CanaryGrant;
+import com.kellen.traffic.CanaryTestPolicies;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
@@ -25,11 +26,9 @@ import java.io.InputStream;
 import java.lang.reflect.RecordComponent;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -43,11 +42,10 @@ import static org.mockito.Mockito.when;
 
 /**
  * ai 直连 ai-agent（服务身份第二期）：经内部 HTTP 客户端在服务发现里找 ai-agent，不再读 AgentCard 地址、也不再绕回网关；
- * 带灰度授权时流式分析与模型查询都只到 {@code ai-agent-canary-<标签>}，授权按 ai-agent 重签，选不到灰度实例就失败、不回落稳定实例。
+ * 灰度请求的流式分析与模型查询，在 ai-agent 有灰度实例时都只到 {@code ai-agent-canary-<标签>}，选不到就失败、不回落正常实例；没有灰度实例时去
+ * 正常实例。两种都带一张现签给 ai-agent 的凭据。
  */
 class AiAgentClientTest {
-
-    private static final String KEY = randomKey();
 
     private final AgentStub stable = AgentStub.start();
 
@@ -76,31 +74,37 @@ class AiAgentClientTest {
 
     @Test
     void canaryStreamAndModelBothGoToTheCanaryAgent() {
-        AiAgentClient client = client(AgentInstances.of("ai-agent", stable.baseUrl())
-                .with("ai-agent-canary-kellen-local", canary.baseUrl()));
-        CanaryContext.set(snapshot("ai", "kellen-local"));
+        AiAgentClient client = canaryClient(AgentInstances.of("ai-agent", stable.baseUrl())
+                .with("ai-agent-canary-gray", canary.baseUrl()), "ai-agent");
+        CanaryContext.set(CanaryTestPolicies.MARKED);
 
         assertThat(stream(client)).containsExactly("synthetic-answer");
         assertThat(client.model("qwen").model()).isEqualTo("synthetic-model");
 
-        assertThat(canary.received()).hasSize(2).allSatisfy(call -> {
-            CanaryGrant grant = CanaryGrant.verify(call.headers().get("x-traffic-canary-grant"), KEY, Instant.now());
-            assertThat(grant).isNotNull();
-            assertThat(grant.service()).isEqualTo("ai-agent");
-            assertThat(grant.tag()).isEqualTo("kellen-local");
-        });
+        assertThat(canary.received()).hasSize(2).allSatisfy(AiAgentClientTest::assertGrantForTheAgent);
         assertThat(canary.received()).extracting(AgentStub.Received::method).containsExactlyInAnyOrder("POST", "GET");
         assertThat(stable.received()).isEmpty();
     }
 
     @Test
     void missingCanaryAgentFailsInsteadOfUsingStable() {
-        AiAgentClient client = client(AgentInstances.of("ai-agent", stable.baseUrl()));
-        CanaryContext.set(snapshot("ai", "kellen-local"));
+        AiAgentClient client = canaryClient(AgentInstances.of("ai-agent", stable.baseUrl()), "ai-agent");
+        CanaryContext.set(CanaryTestPolicies.MARKED);
 
         assertThatThrownBy(() -> stream(client));
         assertThatThrownBy(() -> client.model("qwen"));
         assertThat(stable.received()).isEmpty();
+    }
+
+    /** 标记照带：ai-agent 再往下调有灰度实例的服务（如 ai-memory）时还认得出这是灰度请求。 */
+    @Test
+    void canaryRequestsUseTheNormalAgentWhenItHasNoCanaryInstance() {
+        AiAgentClient client = canaryClient(AgentInstances.of("ai-agent", stable.baseUrl()), "ai-memory");
+        CanaryContext.set(CanaryTestPolicies.MARKED);
+
+        assertThat(stream(client)).containsExactly("synthetic-answer");
+
+        assertThat(stable.received()).singleElement().satisfies(AiAgentClientTest::assertGrantForTheAgent);
     }
 
     /**
@@ -117,7 +121,7 @@ class AiAgentClientTest {
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
         FleetResilience resilience = new FleetResilience(new ResilienceSettings(ResilienceMode.ENFORCE,
                 new Limits(WindowType.COUNT, 10, 5, 50f, Duration.ofSeconds(10), 50), 32, Map.of()), meters);
-        try (FleetInternalHttp http = instances.internalHttp(KEY, resilience,
+        try (FleetInternalHttp http = instances.internalHttp(resilience,
                 AgentInstances.timeouts(Duration.ofMillis(200), Duration.ofSeconds(45)))) {
             AiAgentClient client = client(http);
             for (int i = 0; i < 5; i++) {
@@ -143,8 +147,8 @@ class AiAgentClientTest {
     void noGatewayUrlIsConfiguredAnyMore() throws IOException {
         assertThat(Arrays.stream(AiAgentClientProperties.class.getRecordComponents()).map(RecordComponent::getName))
                 .containsExactly("defaultProvider");
-        try (InputStream dev = getClass().getResourceAsStream("/application-dev.yml")) {
-            assertThat(new String(dev.readAllBytes(), StandardCharsets.UTF_8))
+        try (InputStream bootstrap = getClass().getResourceAsStream("/application-prod.yml")) {
+            assertThat(new String(bootstrap.readAllBytes(), StandardCharsets.UTF_8))
                     .doesNotContain("gateway-base-url", "LOCAL_CANARY_GATEWAY_BASE_URL", "agent-client");
         }
     }
@@ -156,7 +160,19 @@ class AiAgentClientTest {
     }
 
     private static AiAgentClient client(AgentInstances instances) {
-        return client(instances.internalHttp(KEY));
+        return client(instances.internalHttp());
+    }
+
+    /** ai 自己是正常实例；{@code canaryServices} 是登记了灰度实例的服务。 */
+    private static AiAgentClient canaryClient(AgentInstances instances, String... canaryServices) {
+        return client(instances.internalHttp(CanaryTestPolicies.stable("ai", canaryServices)));
+    }
+
+    private static void assertGrantForTheAgent(AgentStub.Received call) {
+        CanaryGrant grant = CanaryGrant.verify(call.headers().get("x-traffic-canary-grant"), CanaryTestPolicies.KEY, Instant.now());
+        assertThat(grant).isNotNull();
+        assertThat(grant.service()).isEqualTo("ai-agent");
+        assertThat(grant.tag()).isEqualTo("gray");
     }
 
     private static AiAgentClient client(FleetInternalHttp internalHttp) {
@@ -175,16 +191,5 @@ class AiAgentClientTest {
             assertThat(System.nanoTime() - started).as("5 秒内没有等到条件成立").isLessThan(TimeUnit.SECONDS.toNanos(5));
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
         }
-    }
-
-    private static CanaryContext.Snapshot snapshot(String service, String tag) {
-        String token = CanaryGrant.issue(service, tag, Instant.now().plusSeconds(30), KEY);
-        return new CanaryContext.Snapshot(CanaryGrant.verify(token, KEY, Instant.now()), token);
-    }
-
-    private static String randomKey() {
-        byte[] bytes = new byte[32];
-        new SecureRandom().nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 }

@@ -285,7 +285,7 @@ class AiAgentClientTokenExchangeTest {
             when(selection.currentProvider()).thenReturn("qwen");
             return new AiAgentClient(selection, oauth2Clients,
                     com.ai.support.AgentInstances.of("ai-agent", () -> environment.getRequiredProperty("test.agent.stream-url"))
-                            .internalHttp(null), com.ai.support.UserContextTestModes.of("off"));
+                            .internalHttp(), com.ai.support.UserContextTestModes.of("off"));
         }
 
         @Bean
