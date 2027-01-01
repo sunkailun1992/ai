@@ -313,3 +313,7 @@ provider/platform/endpoint/bucket/region 创建后固定；KEEP 必须省略两�
 ## 2.3.0 只有一份环境配置，按规则走灰度
 
 - 只有一份环境配置，按名单和比例走灰度（维护者 2026-12-26 定；`com:utils` 升到 `2.7.0`）：引导配置只剩 `application.yml` 与 `application-prod.yml`，缺省 profile 就是 `prod`；`application-dev.yml`、`application-test.yml` 删除，再写 `APP_ENV=dev` 或 `test` 会启动失败。连的还是原来 dev 那一套环境，四项缺省值与覆盖用的变量不变；私有引导文件 `config/application-dev.yml` 不再需要，移走。不给 `APP_ENV` 起的是正常实例，灰度实例用 `APP_ENV=prod,canary`；谁走灰度由 Nacos `canary.yaml` 决定，改了不用重启。开发机专用的那一套本机灰度（Nacos `local-canary.yaml`）去掉。检索资料失败时，只有这次该由 rag 的灰度实例处理才终止本轮；rag 没有灰度实例时，灰度请求和普通请求一样，只是少了资料。灰度实例不灌演示内容。上线前先发布 Nacos 的 `canary.yaml` 与 `traffic-governance.yaml`。回滚：退回 `2.2.2`，移走的私有引导文件放回去；没有数据库变更。
+
+## 2.3.1 跟 utils 2.7.1，Dubbo 升到 3.3.8
+
+- 跟 `com:utils:2.7.1`：Dubbo 升到 3.3.8，消费端的 TLS 上下文由 utils 直接交给 Dubbo，两处过渡补丁随之撤掉。本服务代码、接口与配置不变，没有数据库变更；新旧版本能混着跑。回滚：退回 `2.3.0`。
