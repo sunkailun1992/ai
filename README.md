@@ -317,3 +317,7 @@ provider/platform/endpoint/bucket/region 创建后固定；KEEP 必须省略两�
 ## 2.3.1 跟 utils 2.7.1，Dubbo 升到 3.3.8
 
 - 跟 `com:utils:2.7.1`：Dubbo 升到 3.3.8，消费端的 TLS 上下文由 utils 直接交给 Dubbo，两处过渡补丁随之撤掉。本服务代码、接口与配置不变，没有数据库变更；新旧版本能混着跑。回滚：退回 `2.3.0`。
+
+## 2.3.2 响应输出到一半才出错的，不再当成处理完了
+
+- 响应已经开始输出以后才出错的，由新加的 `CommittedResponseExceptionResolver` 收尾：对方自己断开了的只记 DEBUG；别的抛给容器，由它记成 ERROR、断开连接，调用方看得出没收全。以前有两个毛病：调用方中途断开（Prometheus 抓指标超时、用户关掉对话页面）时多记一条 `Failure in @ExceptionHandler` 的 WARN；响应是 JSON 的，后面被接上一段错误报文、照常收尾，调用方以为收全了，真正的异常也没有记下来。响应还没开始输出时不变：找不到路径回 404，入参错误回 400，其余回 500 与 `AI_REQUEST_FAILED`。对话里的出错提示也不变，仍是一条 `event:error`，再正常结束。接口与配置不变，没有数据库变更。回滚：退回 `2.3.1`。
