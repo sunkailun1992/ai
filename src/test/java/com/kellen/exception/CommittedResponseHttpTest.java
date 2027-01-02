@@ -5,6 +5,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kellen.utils.exception.CommittedResponseAutoConfiguration;
 import jakarta.servlet.AsyncEvent;
 import jakarta.servlet.AsyncListener;
 import jakarta.servlet.FilterChain;
@@ -59,7 +60,10 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 响应已经开始输出以后才出错：不能当成处理完了；对方自己断开的，不记告警。经真实 Tomcat 与真的断开的连接验证。 */
+/**
+ * 响应已经开始输出以后才出错：不能当成处理完了；对方自己断开的，不记告警。收尾由 utils 做，这里验证它与本服务自己的
+ * {@link ApiExceptionHandler} 配合，经真实 Tomcat 与真的断开的连接。
+ */
 @SpringBootTest(classes = CommittedResponseHttpTest.Config.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"test.committed-response.fixture=true", "spring.config.name=isolated-committed-response",
@@ -220,10 +224,10 @@ class CommittedResponseHttpTest {
 
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnProperty(name = "test.committed-response.fixture", havingValue = "true")
-    @ComponentScan(basePackageClasses = ApiExceptionHandler.class) // 与生产一样靠扫描装上，漏了注解也能发现
+    @ComponentScan(basePackageClasses = ApiExceptionHandler.class) // 与生产一样靠扫描装上
     @ImportAutoConfiguration({TomcatServletWebServerAutoConfiguration.class, DispatcherServletAutoConfiguration.class,
             WebMvcAutoConfiguration.class, ErrorMvcAutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class,
-            TaskExecutionAutoConfiguration.class})
+            TaskExecutionAutoConfiguration.class, CommittedResponseAutoConfiguration.class})
     static class Config {
         /** 静态文件不经控制器方法，写失败时抛的是 Tomcat 自己的异常。 */
         @Bean("/fixture/large/file") ResourceHttpRequestHandler file() {
